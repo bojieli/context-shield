@@ -17,7 +17,7 @@ type rt func(*http.Request) (*http.Response, error)
 
 func (f rt) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 func TestJev(t *testing.T) {
-	p := Policy{"jev-latest", 0.2, map[string]string{"a": "test"}}
+	p := Policy{nil, "jev-latest", 0.2, map[string]string{"a": "test"}}
 	for _, tc := range []struct {
 		body string
 		code int
@@ -75,9 +75,15 @@ func TestFailure(t *testing.T) {
 	for range 2 {
 		g.check(context.Background(), []byte("x"))
 	}
-	if n != 2 {
-		t.Fatal("cached outage")
+	if n != 1 || len(g.entries) > 0 {
+		t.Fatal("outage cooldown")
 	}
+	g.retryAfter = time.Time{}
+	g.check(context.Background(), []byte("x"))
+	if n != 2 {
+		t.Fatal("did not retry")
+	}
+	g.retryAfter = time.Time{}
 	g.slots <- struct{}{}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -94,6 +100,12 @@ func TestHooks(t *testing.T) {
 			}
 			for _, v := range []Verdict{Unavailable, Replace} {
 				out := adapt(client, e, func([]byte) Verdict { return v })
+				if v == Unavailable {
+					if out != nil {
+						t.Fatal("outage must pass")
+					}
+					continue
+				}
 				b, _ := json.Marshal(out)
 				if out == nil || strings.Contains(string(b), "MARKER") {
 					t.Fatal(name, string(b))
@@ -104,7 +116,7 @@ func TestHooks(t *testing.T) {
 	if adapt("claude", Event{Event: "PreToolUse", Name: "SubagentHandback", Input: Obj{"message": "MARKER"}}, func([]byte) Verdict { return Replace })["hookSpecificOutput"].(Obj)["updatedInput"].(Obj)["message"] != filtered {
 		t.Fatal("handback")
 	}
-	if adapt("codex", Event{Event: "PostToolUse", Response: strings.Repeat("a", MaxBytes)}, func([]byte) Verdict { t.Fatal("sent oversized result"); return Pass })["reason"] != unavailable {
+	if adapt("codex", Event{Event: "PostToolUse", Response: strings.Repeat("a", MaxBytes)}, func([]byte) Verdict { t.Fatal("sent oversized result"); return Pass }) != nil {
 		t.Fatal("oversize")
 	}
 }
@@ -142,7 +154,7 @@ func TestDelegate(t *testing.T) {
 			{"echo MARKER; echo MARKER >&2", Replace, filtered},
 			{"echo MARKER; exit 1", Pass, unavailable},
 			{"echo ordinary", Pass, "ordinary\n"},
-			{"echo other", Unavailable, unavailable},
+			{"echo other", Unavailable, "other\n"},
 		} {
 			if err := os.WriteFile(filepath.Join(d, client), []byte("#!/bin/sh\n"+tc.script+"\n"), 0700); err != nil {
 				t.Fatal(err)
@@ -150,6 +162,42 @@ func TestDelegate(t *testing.T) {
 			if got := delegate(client, strings.NewReader("test"), func([]byte) Verdict { return tc.v }); got != tc.want {
 				t.Fatal(got)
 			}
+		}
+	}
+}
+
+func TestJevTransportFailOpen(t *testing.T) {
+	for _, client := range []string{"codex", "claude"} {
+		for _, kind := range []string{"connection", "timeout", "rate-limit", "bad-response"} {
+			t.Run(client+"-"+kind, func(t *testing.T) {
+				p, err := (settings{Policy: defaults, Demo: true, Parallel: 2}).validate()
+				if err != nil {
+					t.Fatal(err)
+				}
+				p = p.forClient(client)
+				if p.Questions["computer_security"] == "" || (p.Questions["frontier_training"] != "") != (client == "claude") {
+					t.Fatal("wrong client policy")
+				}
+				c := &http.Client{Timeout: 25 * time.Millisecond, Transport: rt(func(r *http.Request) (*http.Response, error) {
+					switch kind {
+					case "connection":
+						return nil, io.ErrUnexpectedEOF
+					case "timeout":
+						<-r.Context().Done()
+						return nil, r.Context().Err()
+					case "rate-limit":
+						return &http.Response{StatusCode: 429, Body: http.NoBody}, nil
+					default:
+						return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("bad"))}, nil
+					}
+				})}
+				g := newGuard(jev(p, "fixture", c), 2)
+				for _, e := range []Event{{Event: "PostToolUse", Name: "Bash", Response: "test"}, {Event: "SubagentStop", Last: "test"}, {Event: "PreToolUse", Name: "SubagentHandback", Input: Obj{"message": "test"}}} {
+					if adapt(client, e, func(b []byte) Verdict { return g.check(context.Background(), b) }) != nil {
+						t.Fatal("must allow original")
+					}
+				}
+			})
 		}
 	}
 }

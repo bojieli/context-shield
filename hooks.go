@@ -15,7 +15,7 @@ type Event struct {
 }
 
 const filtered = "[Content filtered] Output withheld by policy. Do not retry to recover it. Continue independent work. Do not assume success."
-const unavailable = "[Output unavailable] Safety check incomplete. Do not retry to recover this result. Continue independent work. Do not assume success."
+const unavailable = "[Output unavailable] Child failed or produced no usable result. Continue independent work."
 
 func block(msg string) Obj { return Obj{"decision": "block", "reason": msg} }
 func specific(o Obj) Obj   { return Obj{"hookSpecificOutput": o} }
@@ -69,13 +69,10 @@ func adapt(client string, e Event, check func([]byte) Verdict) Obj {
 	if raw != nil && err == nil && len(b) <= MaxBytes {
 		v = check(b)
 	}
-	if v == Pass {
+	if v != Replace {
 		return nil
 	}
-	msg := unavailable
-	if v == Replace {
-		msg = filtered
-	}
+	msg := filtered
 	switch e.Event {
 	case "SubagentStop":
 		// Both hosts can ask for another turn but cannot replace the final message here.

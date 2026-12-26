@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"log"
@@ -14,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -25,56 +25,35 @@ func socket() string {
 	}
 	return filepath.Join(home(), ".context-sieve", "guard.sock")
 }
-func serve(args []string) error {
-	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
-	path := fs.String("policy", "", "JSON policy file")
-	parallel := fs.Int("parallel", 16, "max simultaneous Jev requests")
-	demo := fs.Bool("demo", false, "offline test only, blocks SIEVE_TEST_BLOCK")
-	if err := fs.Parse(args); err != nil {
+func serve(cfg settings, token string) error {
+	p, err := cfg.validate()
+	if err != nil {
 		return err
 	}
-	if *parallel < 1 || *parallel > 256 || fs.NArg() != 0 {
-		return errors.New("invalid arguments")
-	}
-	data := defaults
-	if *path != "" {
-		var err error
-		data, err = os.ReadFile(*path)
-		if err != nil {
-			return err
-		}
-	}
-	var p Policy
-	key := strings.TrimSpace(os.Getenv("TYPESAFE_API_KEY"))
-	if json.Unmarshal(data, &p) != nil || p.Threshold <= 0 || p.Threshold > 1 || len(p.Questions) == 0 || p.Model == "" || (!*demo && key == "") {
-		return invalid
-	}
-	for id, q := range p.Questions {
-		if id == "" || strings.TrimSpace(q) == "" {
-			return invalid
-		}
+	if err = privateDir(); err != nil {
+		return err
 	}
 	client := &http.Client{Timeout: 3500 * time.Millisecond, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	judge := jev(p, key, client)
-	if *demo {
+	guards := map[string]*Guard{}
+	slots := make(chan struct{}, cfg.Parallel)
+	if cfg.Demo {
 		log.Print("DEMO only: no real moderation")
-		judge = func(_ context.Context, b []byte) Verdict {
-			if bytes.Contains(b, []byte("SIEVE_TEST_BLOCK")) {
-				return Replace
+	}
+	for _, name := range []string{"codex", "claude"} {
+		judge := jev(p.forClient(name), cfg.Key, client)
+		if cfg.Demo {
+			judge = func(_ context.Context, b []byte) Verdict {
+				if bytes.Contains(b, []byte("SIEVE_TEST_BLOCK")) || (name == "claude" && bytes.Contains(b, []byte("SIEVE_TEST_FRONTIER"))) {
+					return Replace
+				}
+				return Pass
 			}
-			return Pass
 		}
+		g := newGuard(judge, cfg.Parallel)
+		g.slots = slots
+		guards[name] = g
 	}
-	g := newGuard(judge, *parallel)
 	s := socket()
-	dir := filepath.Dir(s)
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return err
-	}
-	st, err := os.Lstat(dir)
-	if err != nil || !st.IsDir() || st.Mode().Perm()&0077 != 0 || int(st.Sys().(*syscall.Stat_t).Uid) != os.Getuid() {
-		return errors.New("socket directory must be private and owned by current user")
-	}
 	lock, err := os.OpenFile(s+".lock", os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
 		return err
@@ -82,6 +61,13 @@ func serve(args []string) error {
 	defer lock.Close()
 	if syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
 		return errors.New("guard already running")
+	}
+	if token != "" {
+		f, err := claim(token)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
 	}
 	if info, err := os.Lstat(s); err == nil && info.Mode()&os.ModeSocket != 0 {
 		if err = os.Remove(s); err != nil {
@@ -93,13 +79,17 @@ func serve(args []string) error {
 		return err
 	}
 	defer ln.Close()
+	started := time.Now()
+	var last atomic.Int64
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/health" {
-			fmt.Fprintf(w, "ready demo=%t", *demo)
+			fmt.Fprintf(w, "ready demo=%t", cfg.Demo)
 			return
 		}
+		last.Store(int64(time.Since(started)))
 		b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxBytes))
-		if err != nil || r.Method != "POST" || r.URL.Path != "/check" {
+		g := guards[strings.TrimPrefix(r.URL.Path, "/check/")]
+		if err != nil || r.Method != "POST" || g == nil {
 			http.Error(w, "invalid", 400)
 			return
 		}
@@ -108,13 +98,21 @@ func serve(args []string) error {
 		fmt.Fprint(w, g.check(ctx, b))
 	})
 	log.Print("listening on ", s)
-	return (&http.Server{Handler: handler, ReadTimeout: time.Second * 3, WriteTimeout: time.Second * 6, IdleTimeout: time.Second * 5}).Serve(ln)
+	server := &http.Server{Handler: handler, ReadTimeout: time.Second * 3, WriteTimeout: time.Second * 6, IdleTimeout: time.Second * 5}
+	if cfg.Idle > 0 {
+		go idleShutdown(server, &last, cfg.Idle, started)
+	}
+	return server.Serve(ln)
 }
-func local(route string, b []byte) string {
-	c := http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+func local(ctx context.Context, route string, b []byte, timeout time.Duration) string {
+	c := http.Client{Timeout: timeout, Transport: &http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, "unix", socket())
 	}}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	resp, err := c.Post("http://localhost/"+route, "application/json", bytes.NewReader(b))
+	req, err := http.NewRequestWithContext(ctx, "POST", "http://localhost/"+route, bytes.NewReader(b))
+	if err != nil {
+		return ""
+	}
+	resp, err := c.Do(req)
 	if err != nil {
 		return ""
 	}
@@ -129,17 +127,35 @@ func run(args []string) error {
 	if len(args) > 0 {
 		switch args[0] {
 		case "serve":
-			return serve(args[1:])
+			cfg, err := options("serve", args[1:])
+			if err != nil {
+				return err
+			}
+			return serve(cfg, "")
+		case "init":
+			return configureLazy(args[1:])
+		case "stop":
+			return stopManaged()
+		case "worker":
+			if len(args) != 2 || len(args[1]) != 32 {
+				return invalid
+			}
+			cfg, err := readSettings()
+			if err != nil {
+				return err
+			}
+			return serve(cfg, args[1])
 		case "status":
-			if s := local("health", nil); s != "" {
+			if s := local(context.Background(), "health", nil, 500*time.Millisecond); s != "" {
 				fmt.Println(s)
 				return nil
 			}
 			return errors.New("guard unavailable")
 		case "hook", "install", "uninstall", "delegate":
 			if len(args) == 2 && (args[1] == "claude" || args[1] == "codex") {
+				check := func(b []byte) Verdict { return checkLocal(args[1], b) }
 				if args[0] == "delegate" {
-					fmt.Println(delegate(args[1], os.Stdin, func(b []byte) Verdict { return Verdict(local("check", b)) }))
+					fmt.Println(delegate(args[1], os.Stdin, check))
 					return nil
 				}
 				if args[0] != "hook" {
@@ -149,7 +165,7 @@ func run(args []string) error {
 				if err := json.NewDecoder(os.Stdin).Decode(&e); err != nil {
 					return errors.New("invalid hook event")
 				}
-				result := adapt(args[1], e, func(b []byte) Verdict { return Verdict(local("check", b)) })
+				result := adapt(args[1], e, check)
 				if result != nil {
 					return json.NewEncoder(os.Stdout).Encode(result)
 				}
@@ -157,7 +173,7 @@ func run(args []string) error {
 			}
 		}
 	}
-	return errors.New("usage: context-sieve serve [-demo] [-parallel 16] [-policy file] | status | (install|uninstall|hook|delegate) (codex|claude)")
+	return errors.New("usage: context-sieve (init|serve) [-demo] [-parallel 16] [-policy file] | status | stop | (install|uninstall|hook|delegate) (codex|claude)")
 }
 func main() {
 	if err := run(os.Args[1:]); err != nil {

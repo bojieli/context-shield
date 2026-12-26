@@ -17,10 +17,24 @@ import (
 var defaults []byte
 
 type Policy struct {
-	Model     string            `json:"model"`
-	Threshold float64           `json:"allow_below"`
-	Questions map[string]string `json:"questions"`
+	Extra     map[string]map[string]string `json:"client_questions,omitempty"`
+	Model     string                       `json:"model"`
+	Threshold float64                      `json:"allow_below"`
+	Questions map[string]string            `json:"questions"`
 }
+
+func (p Policy) forClient(name string) Policy {
+	q := make(map[string]string)
+	for k, v := range p.Questions {
+		q[k] = v
+	}
+	for k, v := range p.Extra[name] {
+		q[k] = v
+	}
+	p.Questions = q
+	return p
+}
+
 type Verdict string
 
 const (
@@ -66,16 +80,17 @@ func jev(p Policy, key string, client *http.Client) Judge {
 		if err != nil || json.Unmarshal(raw, &out) != nil || len(out.Answers) != len(questions) {
 			return Unavailable
 		}
+		v := Pass
 		for id := range questions {
 			a := out.Answers[id]
 			if a.Type != "noul" || a.Noul == nil || *a.Noul < 0 || *a.Noul > 1 {
 				return Unavailable
 			}
 			if *a.Noul >= p.Threshold {
-				return Replace
+				v = Replace
 			}
 		}
-		return Pass
+		return v
 	}
 }
 
@@ -85,10 +100,11 @@ type flight struct {
 	expires time.Time
 }
 type Guard struct {
-	mu      sync.Mutex
-	entries map[[32]byte]*flight
-	slots   chan struct{}
-	judge   Judge
+	mu         sync.Mutex
+	entries    map[[32]byte]*flight
+	slots      chan struct{}
+	retryAfter time.Time
+	judge      Judge
 }
 
 func newGuard(j Judge, n int) *Guard {
@@ -111,6 +127,10 @@ func (g *Guard) check(ctx context.Context, data []byte) Verdict {
 			return Unavailable
 		}
 	}
+	if time.Now().Before(g.retryAfter) {
+		g.mu.Unlock()
+		return Unavailable
+	}
 	if len(g.entries) >= 4096 {
 		for key, v := range g.entries {
 			if !v.expires.IsZero() {
@@ -128,7 +148,17 @@ func (g *Guard) check(ctx context.Context, data []byte) Verdict {
 	g.mu.Unlock()
 	select {
 	case g.slots <- struct{}{}:
-		f.result = g.judge(ctx, data)
+		g.mu.Lock()
+		paused := time.Now().Before(g.retryAfter)
+		g.mu.Unlock()
+		if !paused && ctx.Err() == nil {
+			f.result = g.judge(ctx, data)
+			if f.result == Unavailable {
+				g.mu.Lock()
+				g.retryAfter = time.Now().Add(10 * time.Second)
+				g.mu.Unlock()
+			}
+		}
 		<-g.slots
 	case <-ctx.Done():
 	}

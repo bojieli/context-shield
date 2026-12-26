@@ -212,15 +212,9 @@ def test(client):
         ]:
             pathlib.Path(tmp, name).write_text(content)
         run(BIN, "install", client).check_returncode()
-        guard = subprocess.Popen([BIN, "serve", "--demo"], env=env, cwd=tmp)
+        if tool != "Offline":
+            run(BIN, "init", "--demo").check_returncode()
         try:
-            for _ in range(50):
-                if run(BIN, "status").returncode == 0:
-                    break
-                time.sleep(0.02)
-            if tool == "Offline":
-                guard.terminate()
-                guard.wait()
             cli = shutil.which(client)
             if client == "claude":
                 result = run(
@@ -259,8 +253,8 @@ wire_api = "responses"
                     "Read two files",
                 )
             steps = srv.steps
-            notice = "Output unavailable" if tool == "Offline" else "Content filtered"
-            next_result = "Output unavailable" if tool == "Offline" else "NEXT_TOOL_OK"
+            notice = "SIEVE_TEST_BLOCK" if tool == "Offline" else "Content filtered"
+            next_result = "NEXT_TOOL_OK"
             if (
                 result.returncode
                 or len(steps) < 3
@@ -270,7 +264,7 @@ wire_api = "responses"
                     and "CHILD_REPLACED" not in "".join(steps)
                 )
                 or next_result not in steps[2]
-                or "SIEVE_TEST_BLOCK" in "".join(steps)
+                or (tool != "Offline" and "SIEVE_TEST_BLOCK" in "".join(steps))
                 or (tool == "Agent" and not srv.children)
             ):
                 print(
@@ -281,10 +275,15 @@ wire_api = "responses"
                     [s[-350:] for s in steps[:3]],
                 )
                 raise AssertionError(client)
-            print(client, tool, "PASS: replacement, no marker, second result delivered")
+            print(
+                client,
+                tool,
+                "PASS",
+                "fail-open" if tool == "Offline" else "filtered",
+                "then second result",
+            )
         finally:
-            guard.terminate()
-            guard.wait()
+            run(BIN, "stop").check_returncode()
             srv.shutdown()
 
 

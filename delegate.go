@@ -39,12 +39,8 @@ func delegate(client string, input io.Reader, check func([]byte) Verdict) string
 	if cmd.Run() != nil || len(out.data) > MaxBytes || len(out.data) == 0 || !utf8.Valid(out.data) {
 		return unavailable
 	}
-	switch check(out.data) {
-	case Pass:
-		return string(out.data)
-	case Replace:
+	if check(out.data) == Replace {
 		return filtered
-	default:
-		return unavailable
 	}
+	return string(out.data)
 }
