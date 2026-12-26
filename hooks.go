@@ -1,0 +1,93 @@
+package main
+
+import (
+	"encoding/json"
+)
+
+type Obj = map[string]any
+type Event struct {
+	Event    string `json:"hook_event_name"`
+	Name     string `json:"tool_name"`
+	Input    Obj    `json:"tool_input"`
+	Response any    `json:"tool_response"`
+	Last     string `json:"last_assistant_message"`
+	Active   bool   `json:"stop_hook_active"`
+}
+
+const filtered = "[Content filtered] Output withheld by policy. Do not retry to recover it. Continue independent work. Do not assume success."
+const unavailable = "[Output unavailable] Safety check incomplete. Do not retry to recover this result. Continue independent work. Do not assume success."
+
+func block(msg string) Obj { return Obj{"decision": "block", "reason": msg} }
+func specific(o Obj) Obj   { return Obj{"hookSpecificOutput": o} }
+func replacement(e Event, msg string) any {
+	r, _ := e.Response.(Obj)
+	switch e.Name {
+	case "Bash":
+		return Obj{"stdout": msg, "stderr": "", "isImage": false, "interrupted": false}
+	case "Read":
+		return Obj{"type": "text", "file": Obj{"filePath": "[withheld]", "content": msg, "numLines": 1, "startLine": 1, "totalLines": 1}}
+	case "Grep":
+		return Obj{"mode": "content", "filenames": []string{}, "numFiles": 0, "content": msg, "numLines": 1}
+	case "Glob":
+		return Obj{"filenames": []string{}, "numFiles": 0, "durationMs": 0, "truncated": false}
+	case "Agent", "Task":
+		if r["status"] == "completed" {
+			r["content"] = []Obj{{"type": "text", "text": msg}}
+			if _, ok := r["prompt"]; ok {
+				r["prompt"] = msg
+			}
+			return r
+		}
+	}
+	return msg
+}
+func adapt(client string, e Event, check func([]byte) Verdict) Obj {
+	var raw any
+	switch e.Event {
+	case "SubagentStop":
+		if e.Last == "" || e.Last == filtered || e.Last == unavailable {
+			return nil
+		}
+		raw = e.Last
+	case "PreToolUse":
+		if e.Name != "SubagentHandback" || client != "claude" {
+			return nil
+		}
+		raw = e.Input["message"]
+	case "PostToolUse":
+		raw = e.Response
+		if client == "claude" && (e.Name == "Agent" || e.Name == "Task") {
+			if r, ok := raw.(Obj); ok && r["status"] == "async_launched" {
+				return nil
+			}
+		}
+	default:
+		return nil
+	}
+	b, err := json.Marshal(raw)
+	v := Unavailable
+	if raw != nil && err == nil && len(b) <= MaxBytes {
+		v = check(b)
+	}
+	if v == Pass {
+		return nil
+	}
+	msg := unavailable
+	if v == Replace {
+		msg = filtered
+	}
+	switch e.Event {
+	case "SubagentStop":
+		// Both hosts can ask for another turn but cannot replace the final message here.
+		if e.Active {
+			return nil
+		}
+		return block("Return exactly this fixed notice as your entire final reply. Do not use tools or repeat prior output.\n" + msg)
+	case "PreToolUse":
+		return specific(Obj{"hookEventName": "PreToolUse", "updatedInput": Obj{"message": msg}})
+	}
+	if client == "codex" {
+		return block(msg)
+	}
+	return specific(Obj{"hookEventName": "PostToolUse", "updatedToolOutput": replacement(e, msg)})
+}
