@@ -140,9 +140,9 @@ func run(args []string) error {
 			if len(args) != 2 || len(args[1]) != 32 {
 				return invalid
 			}
-			cfg, err := readSettings()
-			if err != nil {
-				return err
+			var cfg settings
+			if err := json.NewDecoder(os.Stdin).Decode(&cfg); err != nil {
+				return invalid
 			}
 			return serve(cfg, args[1])
 		case "status":

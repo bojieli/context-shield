@@ -28,16 +28,16 @@ Expect a replacement with `[Content filtered]`. A passing result emits nothing. 
 
 **Fail open** — the original result reaches the model on daemon failure, timeout, unavailable Jev, malformed response or oversize input. An outage can expose unreviewed content.
 
-**Privacy** — covered raw output can contain secrets, code, filenames and private reports. Review [TypeSafe retention](https://help.typesafe.ai/articles/5974925716) and data permissions first. Supply TYPESAFE_API_KEY in a separate terminal via a secret manager, or pipe the key to init on stdin. The key and policy snapshot are stored in plaintext in ~/.context-sieve/guard.sock.json (0600 in a 0700 directory). Other processes with the same OS user may read them. Keep the file outside agent-accessible paths.
+**Privacy** — covered raw output can contain secrets, code, filenames and private reports. Review [TypeSafe retention](https://help.typesafe.ai/articles/5974925716) and data permissions first. Export TYPESAFE_API_KEY in the shell that launches your CLI. With the default embedded policy, you can skip init. Context Sieve does not save a copy of the environment key. Other processes launched from the shell may inherit the key too.
 
 ```sh
-./context-sieve init --parallel 16 --policy policy.json
-unset TYPESAFE_API_KEY
 ./context-sieve install codex
 ./context-sieve install claude
 ```
 
-Choose either or both clients. Re-run init after changing the policy or key. The first covered result starts a detached worker. Concurrent hooks share a launch lock. The managed worker exits after 30 idle minutes (init --idle 0 disables expiry). On repeated local health failures a hook can replace the worker after checking its kernel lock owner, binary path and startup nonce. Manual serve processes are never killed. Use status for a passive health check and stop to retire the managed worker until the next check. Local health is independent of Jev availability.
+An optional `./context-sieve init --policy policy.json` saves a custom policy snapshot and key for clients that lack the environment variable. This writes plaintext ~/.context-sieve/guard.sock.json (0600 in a 0700 directory). Existing saved settings take precedence, including demo mode. Re-run init to update saved settings. In environment mode, restart the CLI with the new key and run `./context-sieve stop` to replace a running worker after rotation.
+
+Choose either or both clients. The first covered result starts a detached worker. Concurrent hooks share a launch lock. The managed worker exits after 30 idle minutes (init --idle 0 disables expiry). On repeated local health failures a hook can replace the worker after checking its kernel lock owner, binary path and startup nonce. Manual serve processes are never killed. Use status for a passive health check and stop to retire the managed worker until the next check. Local health is independent of Jev availability.
 
 Restart both CLIs. Review and trust the exact hooks in Codex via `/hooks`. Check Claude's `/hooks` as well. Never use the test runner's trust override in a real workspace. The installer stores the absolute executable path. Keep the binary in place. Reinstall and review after moving it.
 

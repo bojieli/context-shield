@@ -175,7 +175,7 @@ def test(client):
         tmp = os.path.realpath(tmp)
         srv.steps = []
         srv.children = []
-        srv.tool = "Bash" if tool == "Offline" else tool
+        srv.tool = "Bash" if tool in ("Offline", "Env") else tool
         srv.tmp = tmp
         if tool == "Glob":
             pathlib.Path(tmp, "SIEVE_TEST_BLOCK.probe").touch()
@@ -212,7 +212,10 @@ def test(client):
         ]:
             pathlib.Path(tmp, name).write_text(content)
         run(BIN, "install", client).check_returncode()
-        if tool != "Offline":
+        if tool == "Env":
+            # Invalid HTTP header value prevents a network request even with a real transport.
+            env["TYPESAFE_API_KEY"] = "fixture\x7f"
+        elif tool != "Offline":
             run(BIN, "init", "--demo").check_returncode()
         try:
             cli = shutil.which(client)
@@ -252,8 +255,13 @@ wire_api = "responses"
                     "--dangerously-bypass-hook-trust",
                     "Read two files",
                 )
+            if tool == "Env":
+                assert "ready demo=false" in run(BIN, "status").stdout
+                assert not pathlib.Path(tmp, "guard.sock.json").exists()
             steps = srv.steps
-            notice = "SIEVE_TEST_BLOCK" if tool == "Offline" else "Content filtered"
+            notice = (
+                "SIEVE_TEST_BLOCK" if tool in ("Offline", "Env") else "Content filtered"
+            )
             next_result = "NEXT_TOOL_OK"
             if (
                 result.returncode
@@ -264,7 +272,10 @@ wire_api = "responses"
                     and "CHILD_REPLACED" not in "".join(steps)
                 )
                 or next_result not in steps[2]
-                or (tool != "Offline" and "SIEVE_TEST_BLOCK" in "".join(steps))
+                or (
+                    tool not in ("Offline", "Env")
+                    and "SIEVE_TEST_BLOCK" in "".join(steps)
+                )
                 or (tool == "Agent" and not srv.children)
             ):
                 print(
@@ -279,7 +290,7 @@ wire_api = "responses"
                 client,
                 tool,
                 "PASS",
-                "fail-open" if tool == "Offline" else "filtered",
+                "fail-open" if tool in ("Offline", "Env") else "filtered",
                 "then second result",
             )
         finally:
@@ -295,6 +306,8 @@ for client in sys.argv[1:] or [
     "claude/Grep",
     "claude/Agent",
     "codex/Agent",
+    "codex/Env",
+    "claude/Env",
     "codex/Offline",
     "claude/Offline",
 ]:

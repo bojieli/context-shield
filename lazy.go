@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -138,6 +139,11 @@ func readSettings() (settings, error) {
 	var cfg settings
 	path := socket() + ".json"
 	st, err := os.Lstat(path)
+	if os.IsNotExist(err) {
+		cfg = settings{Key: strings.TrimSpace(os.Getenv("TYPESAFE_API_KEY")), Policy: defaults, Parallel: 16, Idle: 30 * time.Minute}
+		_, err = cfg.validate()
+		return cfg, err
+	}
 	if err != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0077 != 0 || int(st.Sys().(*syscall.Stat_t).Uid) != os.Getuid() {
 		return cfg, invalid
 	}
@@ -247,7 +253,7 @@ func ensure(ctx context.Context) bool {
 	if ready(ctx) {
 		return true
 	}
-	if _, err := os.Stat(socket() + ".json"); err != nil {
+	if _, err := os.Lstat(socket() + ".json"); err != nil && os.Getenv("TYPESAFE_API_KEY") == "" {
 		return false
 	}
 	err := withLaunchLock(ctx, func() error {
@@ -258,7 +264,8 @@ func ensure(ctx context.Context) bool {
 		if st, err := os.Stat(failed); err == nil && time.Since(st.ModTime()) < 10*time.Second {
 			return errors.New("startup cooldown")
 		}
-		if _, err := readSettings(); err != nil {
+		cfg, err := readSettings()
+		if err != nil {
 			return err
 		}
 		// Recheck under the lock before replacing a stalled worker.
@@ -291,7 +298,12 @@ func ensure(ctx context.Context) bool {
 		cmd.Dir = filepath.Dir(socket())
 		cmd.Env = []string{"HOME=" + home(), "SIEVE_SOCKET=" + socket()}
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-		// nil stdin/stdout/stderr prevents a detached worker from holding hook pipes.
+		// Use a private pipe so the worker key is absent from argv, env and disk.
+		data, err := json.Marshal(cfg)
+		if err != nil {
+			return err
+		}
+		cmd.Stdin = bytes.NewReader(data)
 		if err = cmd.Start(); err != nil {
 			return err
 		}

@@ -2,23 +2,23 @@
 
 原版 Codex CLI 和 Claude Code 的返回结果过滤器。保留客户端登录方式和模型端点。两个客户端共享本机按需启动的进程，各自使用独立的策略和缓存。
 
-**故障时放行原文（fail-open）**。只有有效的 Jev 判定命中策略才触发替换或要求子代理重答。没有配置、服务启动失败、Jev 连接失败、超时、限流、响应异常、超过 32000 字节时，未经审核的原始结果可能进入模型。不要将它用作强制隔离边界。
+**故障时放行原文（fail-open）**。只有有效的 Jev 判定命中策略才触发替换或要求子代理重答。缺少密钥、服务启动失败、Jev 连接失败、超时、限流、响应异常、超过 32000 字节时，未经审核的原始结果可能进入模型。不要将它用作强制隔离边界。
 
 ## 一次性配置
 
 macOS 或 Linux，Go 1.23 以上。在项目目录构建。真实审核会把工具输出、代码、路径、子代理回复等原文发往 [TypeSafe](https://help.typesafe.ai/articles/5974925716)。启用前确认授权。
 
-在独立终端通过密钥管理器设置 TYPESAFE_API_KEY，或者通过标准输入把密钥传给 init。不要把密钥写在命令行里。
+默认策略已编译进程序。启动 CLI 的终端导出 TYPESAFE_API_KEY 即可，无需 init。修改 ~/.zshrc 后请打开新终端，再从该终端启动客户端。环境变量可能被同一终端启动的其他进程继承。
 
 ```sh
 go build -trimpath -o context-sieve .
-./context-sieve init --policy policy.json
-unset TYPESAFE_API_KEY
 ./context-sieve install codex
 ./context-sieve install claude
 ```
 
-init 会将密钥和策略快照写入 ~/.context-sieve/guard.sock.json（文件 0600，目录 0700，明文）。同用户进程可能读取，执行时请避免向代理开放该目录。修改策略或轮换密钥后重新运行 init。可用 SIEVE_SOCKET 指定私有目录中的绝对路径，客户端和 init 需保持一致。
+默认模式不会另存密钥。轮换密钥后，重启 CLI 并运行 ./context-sieve stop，下次审核会使用新密钥。
+
+只有需要自定义策略或无法继承环境变量时才需要可选的 `./context-sieve init --policy policy.json`。它将密钥和策略快照以明文写入 ~/.context-sieve/guard.sock.json（文件 0600，目录 0700）。已有的保存配置优先，包括演示模式。更新保存配置时重新执行 init。可用 SIEVE_SOCKET 指定私有目录中的绝对路径，客户端和 init 需保持一致。
 
 安装命令按需执行。默认合并 ~/.codex/hooks.json 和 ~/.claude/settings.json 中的严格 JSON，修改前在同目录保存私有备份。支持 CODEX_HOME 和 CLAUDE_CONFIG_DIR。不要移动已安装的二进制。重启客户端，在 Codex 的 /hooks 中审核并信任相应定义，在 Claude Code 的 /hooks 中检查加载情况。
 
