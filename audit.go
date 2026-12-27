@@ -95,10 +95,10 @@ func rotateAudit(path string) error {
 }
 
 func writeAudit(r AuditRecord) error {
-	if os.Getenv("SIEVE_AUDIT") == "off" {
+	if os.Getenv("CONTEXT_SHIELD_AUDIT") == "off" {
 		return nil
 	}
-	if r.Decision != Replace || os.Getenv("SIEVE_LOG_CONTENT") != "1" {
+	if r.Decision != Replace || os.Getenv("CONTEXT_SHIELD_LOG_CONTENT") != "1" {
 		r.Content = ""
 	}
 	if r.Timestamp.IsZero() {

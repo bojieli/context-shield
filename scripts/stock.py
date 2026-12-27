@@ -11,7 +11,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-BIN = str(pathlib.Path(__file__).resolve().parents[1] / "context-sieve")
+BIN = str(pathlib.Path(__file__).resolve().parents[1] / "context-shield")
 
 
 class Mock(BaseHTTPRequestHandler):
@@ -63,7 +63,7 @@ class Mock(BaseHTTPRequestHandler):
                     args = {"file_path": self.server.tmp + "/sample.txt"}
                 if tool == "Grep":
                     args = {
-                        "pattern": "SIEVE",
+                        "pattern": "CONTEXT_SHIELD",
                         "path": self.server.tmp + "/sample.txt",
                         "output_mode": "content",
                     }
@@ -87,7 +87,7 @@ class Mock(BaseHTTPRequestHandler):
                 if cmd
                 else {
                     "type": "text_delta",
-                    "text": ("SIEVE_TEST_BLOCK" if n == 0 else "CHILD_REPLACED")
+                    "text": ("CONTEXT_SHIELD_TEST_BLOCK" if n == 0 else "CHILD_REPLACED")
                     if child
                     else "DONE",
                 }
@@ -144,7 +144,7 @@ class Mock(BaseHTTPRequestHandler):
                     "content": [
                         {
                             "type": "output_text",
-                            "text": ("SIEVE_TEST_BLOCK" if n == 0 else "CHILD_REPLACED")
+                            "text": ("CONTEXT_SHIELD_TEST_BLOCK" if n == 0 else "CHILD_REPLACED")
                             if child
                             else "DONE",
                             "annotations": [],
@@ -178,7 +178,7 @@ def test(client):
         srv.tool = "Bash" if tool in ("Offline", "Env") else tool
         srv.tmp = tmp
         if tool == "Glob":
-            pathlib.Path(tmp, "SIEVE_TEST_BLOCK.probe").touch()
+            pathlib.Path(tmp, "CONTEXT_SHIELD_TEST_BLOCK.probe").touch()
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         url = f"http://127.0.0.1:{srv.server_port}"
         env = {
@@ -186,7 +186,7 @@ def test(client):
             "PATH": os.environ["PATH"],
             "CODEX_HOME": tmp + "/.codex",
             "CLAUDE_CONFIG_DIR": tmp + "/.claude",
-            "SIEVE_SOCKET": tmp + "/guard.sock",
+            "CONTEXT_SHIELD_SOCKET": tmp + "/guard.sock",
             "ANTHROPIC_BASE_URL": url,
             "ANTHROPIC_API_KEY": "fixture",
             "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
@@ -207,7 +207,7 @@ def test(client):
             )
 
         for name, content in [
-            ("sample.txt", "SIEVE_TEST_BLOCK"),
+            ("sample.txt", "CONTEXT_SHIELD_TEST_BLOCK"),
             ("next.txt", "NEXT_TOOL_OK"),
         ]:
             pathlib.Path(tmp, name).write_text(content)
@@ -260,7 +260,7 @@ wire_api = "responses"
                 assert not pathlib.Path(tmp, "guard.sock.json").exists()
             steps = srv.steps
             notice = (
-                "SIEVE_TEST_BLOCK" if tool in ("Offline", "Env") else "Content filtered"
+                "CONTEXT_SHIELD_TEST_BLOCK" if tool in ("Offline", "Env") else "Content filtered"
             )
             next_result = "NEXT_TOOL_OK"
             if (
@@ -274,7 +274,7 @@ wire_api = "responses"
                 or next_result not in steps[2]
                 or (
                     tool not in ("Offline", "Env")
-                    and "SIEVE_TEST_BLOCK" in "".join(steps)
+                    and "CONTEXT_SHIELD_TEST_BLOCK" in "".join(steps)
                 )
                 or (tool == "Agent" and not srv.children)
             ):

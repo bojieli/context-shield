@@ -9,12 +9,12 @@ import subprocess
 import tempfile
 import time
 
-BIN = str(pathlib.Path(__file__).resolve().parents[1] / "context-sieve")
+BIN = str(pathlib.Path(__file__).resolve().parents[1] / "context-shield")
 
 
 def test(tmp):
     path = pathlib.Path(tmp) / "guard"
-    env = {"HOME": tmp, "SIEVE_SOCKET": str(path), "PATH": os.environ["PATH"]}
+    env = {"HOME": tmp, "CONTEXT_SHIELD_SOCKET": str(path), "PATH": os.environ["PATH"]}
 
     def run(*args, data="", check=True):
         return subprocess.run(
@@ -40,7 +40,7 @@ def test(tmp):
         assert len(matches) == 1, matches
         return matches[0]
 
-    def hook(client="codex", marker="SIEVE_TEST_BLOCK"):
+    def hook(client="codex", marker="CONTEXT_SHIELD_TEST_BLOCK"):
         event = {
             "hook_event_name": "PostToolUse",
             "tool_name": "Bash",
@@ -58,9 +58,9 @@ def test(tmp):
         run("init", "--demo")
         assert run("status", check=False).returncode
         first = burst()
-        assert not hook("codex", "SIEVE_TEST_FRONTIER")
-        assert "Content filtered" in hook("claude", "SIEVE_TEST_FRONTIER")
-        assert not hook("codex", "SIEVE_TEST_FRONTIER")
+        assert not hook("codex", "CONTEXT_SHIELD_TEST_FRONTIER")
+        assert "Content filtered" in hook("claude", "CONTEXT_SHIELD_TEST_FRONTIER")
+        assert not hook("codex", "CONTEXT_SHIELD_TEST_FRONTIER")
         assert pid() == first
         print("PASS single lazy worker and independent client caches")
         os.kill(first, signal.SIGSTOP)

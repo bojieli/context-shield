@@ -1,18 +1,20 @@
-# Context Sieve 中文指南
+# Context Shield 中文指南
 
 原版 Codex CLI 和 Claude Code 的返回结果过滤器。保留客户端登录方式和模型端点。两个客户端共享本机按需启动的进程，各自使用独立的策略和缓存。
 
-## 为什么做 Context Sieve？
+## 为什么做 Context Shield？
 
 假设你让主代理排查一个测试失败的原因。工具可能把整段测试样本打印出来，子代理也可能在报告里原样引用它。如果样本中含有违反模型服务商使用政策的内容，主代理在下一轮请求中带上这段上下文，就可能触发服务商的安全机制。结果是，主代理还没来得及解释测试为什么失败，就停止了响应。
 
-最初的想法很简单：在工具结果或子代理回复进入主代理上下文之前，用 Hook 检测特征关键词，命中就拦截。Context Sieve 采用了这个思路，并用 Jev 按照你配置的策略做语义判断。即使措辞变了，审核也能考虑这段内容实际在请求什么。
+最初的想法很简单：在工具结果或子代理回复进入主代理上下文之前，用 Hook 检测特征关键词，命中就拦截。Context Shield 采用了这个思路，并用 Jev 按照你配置的策略做语义判断。即使措辞变了，审核也能考虑这段内容实际在请求什么。
 
 项目的目标是让命中策略的内容尽量不进入主代理上下文，让主代理继续处理不依赖这份结果的工作。在客户端支持的路径上，Hook 可以替换工具输出，或要求子代理重新作答。部分后台消息可能绕过 Hook，服务商也仍会执行自己的安全检查，因此无法保证会话始终不中断。
 
 **故障时放行原文（fail-open）**。只有有效的 Jev 判定命中策略才触发替换或要求子代理重答。缺少密钥、服务启动失败、Jev 连接失败、超时、限流、响应异常、超过 32000 字节时，未经审核的原始结果可能进入模型。不要将它用作强制隔离边界。
 
 [English](README.md) · [默认策略](policy.json) · [配置与测试](docs/reference.md)
+
+从 Context Sieve 升级时，请先按[迁移步骤](docs/reference.md#upgrading-from-context-sieve)保留本地日志和配置，再安装新版 Hook。
 
 ## 一次性配置
 
@@ -21,22 +23,22 @@ macOS 或 Linux，Go 1.23 以上。确保 Go 的可执行目录在 PATH 中。�
 默认策略已编译进程序。启动 CLI 的终端导出 TYPESAFE_API_KEY 即可，无需 init。修改 ~/.zshrc 后请打开新终端，再从该终端启动客户端。环境变量可能被同一终端启动的其他进程继承。
 
 ```sh
-go install github.com/bojieli/context-sieve@latest
-context-sieve install codex
-context-sieve install claude
+go install github.com/bojieli/context-shield@latest
+context-shield install codex
+context-shield install claude
 ```
 
-默认模式不会另存密钥。轮换密钥后，重启 CLI 并运行 context-sieve stop，下次审核会使用新密钥。
+默认模式不会另存密钥。轮换密钥后，重启 CLI 并运行 context-shield stop，下次审核会使用新密钥。
 
-只有需要自定义策略或无法继承环境变量时才需要可选的 `context-sieve init --policy policy.json`。它将密钥和策略快照以明文写入 ~/.context-sieve/guard.sock.json（文件 0600，目录 0700）。已有的保存配置优先，包括演示模式。更新保存配置时重新执行 init。可用 SIEVE_SOCKET 指定私有目录中的绝对路径，客户端和 init 需保持一致。
+只有需要自定义策略或无法继承环境变量时才需要可选的 `context-shield init --policy policy.json`。它将密钥和策略快照以明文写入 ~/.context-shield/guard.sock.json（文件 0600，目录 0700）。已有的保存配置优先，包括演示模式。更新保存配置时重新执行 init。可用 CONTEXT_SHIELD_SOCKET 指定私有目录中的绝对路径，客户端和 init 需保持一致。
 
 安装命令按需执行。默认合并 ~/.codex/hooks.json 和 ~/.claude/settings.json 中的严格 JSON，修改前在同目录保存私有备份。支持 CODEX_HOME 和 CLAUDE_CONFIG_DIR。不要移动已安装的二进制。重启客户端，在 Codex 的 /hooks 中审核并信任相应定义，在 Claude Code 的 /hooks 中检查加载情况。
 
 | Hook 标题 | 触发时机 |
 |---|---|
-| Context Sieve · Checking tool output | 工具返回结果后 |
-| Context Sieve · Reviewing subagent reply | 子代理准备结束时 |
-| Context Sieve · Checking subagent handoff | Claude Code 子代理通过 SubagentHandback 交付报告前 |
+| Context Shield · Checking tool output | 工具返回结果后 |
+| Context Shield · Reviewing subagent reply | 子代理准备结束时 |
+| Context Shield · Checking subagent handoff | Claude Code 子代理通过 SubagentHandback 交付报告前 |
 
 ## 日常运行
 
@@ -57,16 +59,16 @@ context-sieve install claude
 在独立终端运行以下命令。第一条查看最近 20 次策略命中，第二条持续显示新命中，第三条以 JSON 格式查看最近的所有类型判定。
 
 ```sh
-context-sieve logs --blocked --last 20
-context-sieve logs --blocked --follow
-context-sieve logs --json
+context-shield logs --blocked --last 20
+context-shield logs --blocked --follow
+context-shield logs --json
 ```
 
 默认显示最近 20 条记录。日志包含时间、客户端、工具或事件、判定、耗时和缓存状态。Jev 返回有效分数时，可对照各项分数、阈值和命中规则排查误判。`unavailable` 表示未能完成审核，原文放行。`SubagentStop` 命中时可要求子代理重答，单凭日志无法确认父代理最终收到的内容。
 
-默认只记录元数据。日志与本地套接字同目录，默认路径为 `~/.context-sieve/audit.jsonl`，权限为 `0600`。每个文件约 5 MiB，最多保留 3 份轮转备份。启用日志前的历史判定无法补录。
+默认只记录元数据。日志与本地套接字同目录，默认路径为 `~/.context-shield/audit.jsonl`，权限为 `0600`。每个文件约 5 MiB，最多保留 3 份轮转备份。启用日志前的历史判定无法补录。
 
-如需关闭日志，在启动客户端前设置 `SIEVE_AUDIT=off`。如需临时保存命中结果的原文，可用 `SIEVE_LOG_CONTENT=1 codex` 或 `SIEVE_LOG_CONTENT=1 claude` 启动单次会话，再从独立终端运行 `context-sieve logs --blocked --content`。即使使用 `--json`，也需显式加上 `--content` 才会显示已保存的原文。原文可能包含密钥和私有代码，关闭记录不会清除已有文件。
+如需关闭日志，在启动客户端前设置 `CONTEXT_SHIELD_AUDIT=off`。如需临时保存命中结果的原文，可用 `CONTEXT_SHIELD_LOG_CONTENT=1 codex` 或 `CONTEXT_SHIELD_LOG_CONTENT=1 claude` 启动单次会话，再从独立终端运行 `context-shield logs --blocked --content`。即使使用 `--json`，也需显式加上 `--content` 才会显示已保存的原文。原文可能包含密钥和私有代码，关闭记录不会清除已有文件。
 
 ## 覆盖边界
 
@@ -84,8 +86,8 @@ context-sieve logs --json
 可用独立子进程控制 stdout 交付，按所选子客户端的策略审核。命中才替换，审核不可用时交付原文。子进程自身失败、超出五分钟或输出超过缓冲限制时仍返回失败提示，丢弃 stderr。使用现有 CLI 认证，产生独立模型用量。
 
 ```sh
-printf '%s\n' '总结当前仓库的目录结构' | context-sieve delegate codex
-printf '%s\n' '解释单元测试为何会偶发失败' | context-sieve delegate claude
+printf '%s\n' '总结当前仓库的目录结构' | context-shield delegate codex
+printf '%s\n' '解释单元测试为何会偶发失败' | context-shield delegate claude
 ```
 
 ## 离线测试和卸载
@@ -104,7 +106,7 @@ python3 scripts/stock.py
 卸载后重启客户端。若不再使用，请另外删除自己的设置文件和不再需要的配置备份。
 
 ```sh
-context-sieve uninstall codex
-context-sieve uninstall claude
-context-sieve stop
+context-shield uninstall codex
+context-shield uninstall claude
+context-shield stop
 ```

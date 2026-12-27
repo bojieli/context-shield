@@ -7,12 +7,12 @@ import select
 import subprocess
 import tempfile
 
-BIN = str(pathlib.Path(__file__).resolve().parents[1] / "context-sieve")
+BIN = str(pathlib.Path(__file__).resolve().parents[1] / "context-shield")
 
 
 def test(tmp):
     audit = pathlib.Path(tmp, "audit.jsonl")
-    env = {"HOME": tmp, "SIEVE_SOCKET": f"{tmp}/guard", "PATH": os.environ["PATH"]}
+    env = {"HOME": tmp, "CONTEXT_SHIELD_SOCKET": f"{tmp}/guard", "PATH": os.environ["PATH"]}
 
     def run(*args, data="", **settings):
         return subprocess.run(
@@ -33,7 +33,7 @@ def test(tmp):
             "tool_response": {"stdout": text},
         }
         output = run("hook", client, data=json.dumps(event), **settings)
-        if "SIEVE_TEST_BLOCK" in text:
+        if "CONTEXT_SHIELD_TEST_BLOCK" in text:
             assert "Content filtered" in output, output
         else:
             assert not output, output
@@ -48,8 +48,8 @@ def test(tmp):
 
     try:
         run("init", "--demo")
-        hook("codex", "SIEVE_TEST_BLOCK private-marker")
-        hook("codex", "SIEVE_TEST_BLOCK private-marker")
+        hook("codex", "CONTEXT_SHIELD_TEST_BLOCK private-marker")
+        hook("codex", "CONTEXT_SHIELD_TEST_BLOCK private-marker")
         hook("claude", "private-pass")
         assert audit.stat().st_mode & 0o777 == 0o600
         assert "private-" not in audit.read_text()
@@ -73,8 +73,8 @@ def test(tmp):
         try:
             # Wait for the initial record before appending, without startup sleeps.
             assert next_record(follower.stdout) == cached
-            hook("claude", "private-allowed", SIEVE_LOG_CONTENT="1")
-            hook("claude", "SIEVE_TEST_BLOCK private-opt-in", SIEVE_LOG_CONTENT="1")
+            hook("claude", "private-allowed", CONTEXT_SHIELD_LOG_CONTENT="1")
+            hook("claude", "CONTEXT_SHIELD_TEST_BLOCK private-opt-in", CONTEXT_SHIELD_LOG_CONTENT="1")
             latest = next_record(follower.stdout)
             assert latest["client"] == "claude" and latest["decision"] == "replace"
             assert not latest.get("content")
@@ -96,9 +96,9 @@ def test(tmp):
 
         hook(
             "codex",
-            "SIEVE_TEST_BLOCK disabled",
-            SIEVE_AUDIT="off",
-            SIEVE_LOG_CONTENT="1",
+            "CONTEXT_SHIELD_TEST_BLOCK disabled",
+            CONTEXT_SHIELD_AUDIT="off",
+            CONTEXT_SHIELD_LOG_CONTENT="1",
         )
         assert audit.read_text() == raw
         print("PASS disabling audit preserves filtering without writing records")

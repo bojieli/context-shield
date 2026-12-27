@@ -34,7 +34,7 @@ func logs(args []string) error {
 		return err
 	}
 	if fs.NArg() != 0 || opts.last < 0 {
-		return errors.New("usage: context-sieve logs [--last N] [--blocked] [--follow] [--json] [--content]")
+		return errors.New("usage: context-shield logs [--last N] [--blocked] [--follow] [--json] [--content]")
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()

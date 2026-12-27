@@ -26,7 +26,7 @@ func appendLogFixture(t *testing.T, path string, data []byte) {
 }
 
 func TestLogQueries(t *testing.T) {
-	t.Setenv("SIEVE_SOCKET", filepath.Join(t.TempDir(), "s"))
+	t.Setenv("CONTEXT_SHIELD_SOCKET", filepath.Join(t.TempDir(), "s"))
 	path := auditPath()
 	write := func(file string, action string, v Verdict) {
 		r := AuditRecord{Timestamp: time.Now(), Client: "codex", Event: "PostToolUse", Tool: "Bash\x1b[31m\n", Action: action, Decision: v, Content: "PRIVATE\nOUTPUT", Threshold: 0.5, Scores: map[string]float64{"z": 0.9, "a": 0.1}, TriggeredRules: []string{"z"}}

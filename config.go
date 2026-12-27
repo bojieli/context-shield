@@ -12,9 +12,9 @@ import (
 
 // Codex also uses the running status as the title in its /hooks browser.
 var hookTitles = map[string]string{
-	"PostToolUse":  "Context Sieve · Checking tool output",
-	"SubagentStop": "Context Sieve · Reviewing subagent reply",
-	"PreToolUse":   "Context Sieve · Checking subagent handoff",
+	"PostToolUse":  "Context Shield · Checking tool output",
+	"SubagentStop": "Context Shield · Reviewing subagent reply",
+	"PreToolUse":   "Context Shield · Checking subagent handoff",
 }
 
 func configPath(client string) string {
@@ -34,7 +34,7 @@ func configure(client string, install bool) error {
 	if err != nil {
 		return err
 	}
-	cmd := "'" + strings.ReplaceAll(exe, "'", "'\\''") + "' hook " + client + " # context-sieve:v1"
+	cmd := "'" + strings.ReplaceAll(exe, "'", "'\\''") + "' hook " + client + " # context-shield:v1"
 	match := map[string]string{"PostToolUse": "", "SubagentStop": ""}
 	if client == "claude" {
 		match["PostToolUse"] = "^(Bash|Read|Grep|Glob|Agent|Task|mcp__.*)$"
@@ -76,7 +76,9 @@ func configure(client string, install bool) error {
 			if len(hs) == 1 {
 				h, _ := hs[0].(Obj)
 				c, _ := h["command"].(string)
-				if strings.HasSuffix(c, " hook "+client+" # context-sieve:v1") {
+				// Replace the previous project’s entries in place on upgrade.
+				suffix := " hook " + client + " # "
+				if strings.HasSuffix(c, suffix+"context-shield:v1") || strings.HasSuffix(c, suffix+"context-sieve:v1") {
 					changed = true
 					continue
 				}
@@ -119,7 +121,7 @@ func configure(client string, install bool) error {
 		return err
 	}
 	if data != nil {
-		backup, err := os.CreateTemp(dir, ".sieve-backup-*")
+		backup, err := os.CreateTemp(dir, ".context-shield-backup-*")
 		if err != nil {
 			return err
 		}
@@ -133,7 +135,7 @@ func configure(client string, install bool) error {
 		}
 		fmt.Println("Backup", backup.Name())
 	}
-	tmp, err := os.CreateTemp(dir, ".sieve-*")
+	tmp, err := os.CreateTemp(dir, ".context-shield-*")
 	if err != nil {
 		return err
 	}

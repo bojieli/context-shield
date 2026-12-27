@@ -12,9 +12,9 @@ import (
 
 func setupAuditStorage(t *testing.T) string {
 	t.Helper()
-	t.Setenv("SIEVE_AUDIT", "")
-	t.Setenv("SIEVE_LOG_CONTENT", "")
-	t.Setenv("SIEVE_SOCKET", filepath.Join(t.TempDir(), "private", "guard.sock"))
+	t.Setenv("CONTEXT_SHIELD_AUDIT", "")
+	t.Setenv("CONTEXT_SHIELD_LOG_CONTENT", "")
+	t.Setenv("CONTEXT_SHIELD_SOCKET", filepath.Join(t.TempDir(), "private", "guard.sock"))
 	return auditPath()
 }
 
@@ -37,14 +37,14 @@ func readPrivateAudit(t *testing.T, path string) []byte {
 func TestAuditStoragePrivacy(t *testing.T) {
 	path := setupAuditStorage(t)
 	record := AuditRecord{Client: "codex", Event: "PostToolUse", Tool: "Bash", Decision: Replace, Action: "replace", Scores: map[string]float64{"example": 0.71}, TriggeredRules: []string{"example"}, Threshold: 0.5, Content: "PRIVATE\nPAYLOAD"}
-	t.Setenv("SIEVE_AUDIT", "off")
+	t.Setenv("CONTEXT_SHIELD_AUDIT", "off")
 	if err := writeAudit(record); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Dir(path)); !os.IsNotExist(err) {
 		t.Fatal("disabled logging created files")
 	}
-	t.Setenv("SIEVE_AUDIT", "")
+	t.Setenv("CONTEXT_SHIELD_AUDIT", "")
 	if err := writeAudit(record); err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestAuditStoragePrivacy(t *testing.T) {
 	if got.Timestamp.IsZero() || got.Action != "replace" || got.Scores["example"] != 0.71 {
 		t.Fatal("missing audit metadata")
 	}
-	t.Setenv("SIEVE_LOG_CONTENT", "1")
+	t.Setenv("CONTEXT_SHIELD_LOG_CONTENT", "1")
 	for _, v := range []Verdict{Pass, Unavailable, Replace} {
 		record.Decision = v
 		if err := writeAudit(record); err != nil {

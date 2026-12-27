@@ -136,7 +136,7 @@ func TestConfig(t *testing.T) {
 			}
 		}
 		b, _ := os.ReadFile(file)
-		if strings.Contains(string(b), "context-sieve") || !strings.Contains(string(b), "other") || !strings.Contains(string(b), "1234567890123456789") {
+		if strings.Contains(string(b), "context-shield") || !strings.Contains(string(b), "other") || !strings.Contains(string(b), "1234567890123456789") {
 			t.Fatal(filepath.Base(file))
 		}
 	}
@@ -228,9 +228,33 @@ func TestNamedHooks(t *testing.T) {
 				continue
 			}
 			groups := cfg.Hooks[event]
-			if len(groups) != 1 || len(groups[0].Hooks) != 1 || groups[0].Hooks[0].StatusMessage != title || !strings.HasPrefix(title, "Context Sieve · ") {
+			if len(groups) != 1 || len(groups[0].Hooks) != 1 || groups[0].Hooks[0].StatusMessage != title || !strings.HasPrefix(title, "Context Shield · ") {
 				t.Errorf("unexpected %s %s hooks: %v", client, event, groups)
 			}
+		}
+	}
+}
+
+func TestUpgradeLegacyHooks(t *testing.T) {
+	for _, client := range []string{"codex", "claude"} {
+		dir := t.TempDir()
+		t.Setenv("CLAUDE_CONFIG_DIR", dir)
+		t.Setenv("CODEX_HOME", dir)
+		path := configPath(client)
+		old := `{"hooks":{"PostToolUse":[{"hooks":[{"command":"'old' hook ` + client + ` # context-sieve:v1"}]},{"hooks":[{"command":"keep-me"}]}]}}`
+		if err := os.WriteFile(path, []byte(old), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := configure(client, true); err != nil {
+			t.Fatal(err)
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := string(b)
+		if strings.Contains(s, "context-sieve:v1") || !strings.Contains(s, "keep-me") || strings.Count(s, "Context Shield · Checking tool output") != 1 {
+			t.Fatal("upgrade failed")
 		}
 	}
 }

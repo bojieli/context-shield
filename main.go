@@ -21,10 +21,10 @@ import (
 
 func home() string { h, _ := os.UserHomeDir(); return h }
 func socket() string {
-	if s := os.Getenv("SIEVE_SOCKET"); s != "" {
+	if s := os.Getenv("CONTEXT_SHIELD_SOCKET"); s != "" {
 		return s
 	}
-	return filepath.Join(home(), ".context-sieve", "guard.sock")
+	return filepath.Join(home(), ".context-shield", "guard.sock")
 }
 func serve(cfg settings, token string) error {
 	p, err := cfg.validate()
@@ -45,7 +45,7 @@ func serve(cfg settings, token string) error {
 		if cfg.Demo {
 			judge = func(_ context.Context, b []byte) Decision {
 				d := Decision{Model: "demo", Threshold: 0.5, Verdict: Pass, Scores: map[string]float64{"demo_marker": 0}}
-				if bytes.Contains(b, []byte("SIEVE_TEST_BLOCK")) || (name == "claude" && bytes.Contains(b, []byte("SIEVE_TEST_FRONTIER"))) {
+				if bytes.Contains(b, []byte("CONTEXT_SHIELD_TEST_BLOCK")) || (name == "claude" && bytes.Contains(b, []byte("CONTEXT_SHIELD_TEST_FRONTIER"))) {
 					d.Scores["demo_marker"] = 1
 					d.Triggered = []string{"demo_marker"}
 					d.Verdict = Replace
@@ -135,17 +135,17 @@ func local(ctx context.Context, route string, b []byte, timeout time.Duration) s
 	return string(out)
 }
 
-const help = `Context Sieve screens tool output and subagent replies with Jev.
+const help = `Context Shield screens tool output and subagent replies with Jev.
 
-  context-sieve install codex       Add user hooks, then review them in /hooks
-  context-sieve install claude      Add user hooks, then restart Claude Code
-  context-sieve uninstall CLIENT    Remove only Context Sieve hooks
-  context-sieve logs               Review decisions (--blocked --last 20 --follow --json --content)
-  context-sieve status              Check the local worker without starting it
-  context-sieve stop                Stop the managed worker until the next check
-  context-sieve delegate CLIENT     Run a child task using a prompt from stdin
-  context-sieve serve --help        Show foreground server options
-  context-sieve init --help         Show optional saved settings (includes key)
+  context-shield install codex       Add user hooks, then review them in /hooks
+  context-shield install claude      Add user hooks, then restart Claude Code
+  context-shield uninstall CLIENT    Remove only Context Shield hooks
+  context-shield logs               Review decisions (--blocked --last 20 --follow --json --content)
+  context-shield status              Check the local worker without starting it
+  context-shield stop                Stop the managed worker until the next check
+  context-shield delegate CLIENT     Run a child task using a prompt from stdin
+  context-shield serve --help        Show foreground server options
+  context-shield init --help         Show optional saved settings (includes key)
 
 CLIENT is codex or claude. Export TYPESAFE_API_KEY before launching the CLI.
 Covered output goes to TypeSafe. If screening fails, the original passes through.`
@@ -196,7 +196,7 @@ func run(args []string) error {
 						return err
 					}
 					if args[0] == "install" {
-						fmt.Println("Restart", args[1], "and review Context Sieve in /hooks.")
+						fmt.Println("Restart", args[1], "and review Context Shield in /hooks.")
 						if args[1] == "codex" {
 							fmt.Println("Trust both hook definitions before use.")
 						}
@@ -215,7 +215,7 @@ func run(args []string) error {
 			}
 		}
 	}
-	return errors.New("usage: context-sieve (init|serve) [-demo] [-parallel 16] [-policy file] | logs [options] | status | stop | (install|uninstall|hook|delegate) (codex|claude)")
+	return errors.New("usage: context-shield (init|serve) [-demo] [-parallel 16] [-policy file] | logs [options] | status | stop | (install|uninstall|hook|delegate) (codex|claude)")
 }
 func main() {
 	if err := run(os.Args[1:]); err != nil && !errors.Is(err, flag.ErrHelp) {

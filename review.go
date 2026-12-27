@@ -17,7 +17,7 @@ func auditor(client string, e Event) func([]byte) Verdict {
 }
 
 func recordDecision(client string, e Event, d Decision, b []byte, elapsed time.Duration) {
-	if os.Getenv("SIEVE_AUDIT") == "off" {
+	if os.Getenv("CONTEXT_SHIELD_AUDIT") == "off" {
 		return
 	}
 	r := AuditRecord{Timestamp: time.Now().UTC(), Client: client, Event: e.Event, Tool: e.Name,
@@ -37,7 +37,7 @@ func recordDecision(client string, e Event, d Decision, b []byte, elapsed time.D
 				r.Action = "retry"
 			}
 		}
-		if os.Getenv("SIEVE_LOG_CONTENT") == "1" && r.Action != "allow_after_retry" {
+		if os.Getenv("CONTEXT_SHIELD_LOG_CONTENT") == "1" && r.Action != "allow_after_retry" {
 			r.Content = string(b)
 		}
 	}

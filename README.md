@@ -1,18 +1,18 @@
-# Context Sieve
+# Context Shield
 
-[![Tests](https://github.com/bojieli/context-sieve/actions/workflows/test.yml/badge.svg)](https://github.com/bojieli/context-sieve/actions/workflows/test.yml)
+[![Tests](https://github.com/bojieli/context-shield/actions/workflows/test.yml/badge.svg)](https://github.com/bojieli/context-shield/actions/workflows/test.yml)
 [![Go 1.23+](https://img.shields.io/badge/Go-1.23%2B-007d9c)](https://go.dev/dl/)
 [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-Screen tool output and subagent replies in **Codex CLI** and **Claude Code**. When a result matches your policy, Context Sieve can replace it with a short notice so the agent can continue with other work.
+Screen tool output and subagent replies in **Codex CLI** and **Claude Code**. When a result matches your policy, Context Shield can replace it with a short notice so the agent can continue with other work.
 
 [中文指南](README.zh-CN.md) · [Quick start](#quick-start) · [Default policy](policy.json) · [Coverage and configuration](docs/reference.md)
 
-## Why Context Sieve exists
+## Why Context Shield exists
 
 A routine task can bring unexpected content into the main agent’s context. Imagine asking an agent to diagnose a failed test. A tool prints the full test fixture, or a subagent quotes it in a report. If that material violates the model provider’s usage policy, sending it back with the next turn can trigger the provider’s safeguards. The agent may stop responding before it explains the failure.
 
-The original idea was to use a hook to catch telltale keywords in a result before it reached the main agent. Context Sieve uses Jev to check the meaning of each covered result against your policy. That lets it consider what a passage is asking for, even when the wording changes.
+The original idea was to use a hook to catch telltale keywords in a result before it reached the main agent. Context Shield uses Jev to check the meaning of each covered result against your policy. That lets it consider what a passage is asking for, even when the wording changes.
 
 The goal is to keep flagged material out of the main context so the agent can continue with independent work. On supported paths, a hook can replace tool output or ask a subagent to revise its reply. Some background messages can bypass these hooks, and the provider still applies its own safeguards. Screening cannot guarantee an uninterrupted session.
 
@@ -33,11 +33,13 @@ Ordinary results pass through unchanged. Your model endpoint, login and direct p
 
 You'll need macOS or Linux, Go 1.23 or newer, and at least one supported CLI. The binary uses only the Go standard library.
 
+Upgrading from Context Sieve? Follow the [migration steps](docs/reference.md#upgrading-from-context-sieve) to keep your settings and logs.
+
 ### 1. Install the binary
 
 ```sh
-go install github.com/bojieli/context-sieve@latest
-context-sieve --help
+go install github.com/bojieli/context-shield@latest
+context-shield --help
 ```
 
 If your shell can't find the command, add your Go bin directory to PATH. For a default Go installation, run `export PATH="$(go env GOPATH)/bin:$PATH"`.
@@ -48,12 +50,12 @@ This example uses a temporary socket and a synthetic marker. It leaves your CLI 
 
 ```sh
 (
-  dir=$(mktemp -d /tmp/context-sieve.XXXXXXXX) || exit 1
-  export SIEVE_SOCKET="$dir/guard.sock"
-  trap 'context-sieve stop; rm -rf "$dir"' EXIT
-  context-sieve init --demo &&
-  printf '%s\n' '{"hook_event_name":"PostToolUse","tool_name":"Bash","tool_response":{"stdout":"SIEVE_TEST_BLOCK"}}' |
-    context-sieve hook codex
+  dir=$(mktemp -d /tmp/context-shield.XXXXXXXX) || exit 1
+  export CONTEXT_SHIELD_SOCKET="$dir/guard.sock"
+  trap 'context-shield stop; rm -rf "$dir"' EXIT
+  context-shield init --demo &&
+  printf '%s\n' '{"hook_event_name":"PostToolUse","tool_name":"Bash","tool_response":{"stdout":"CONTEXT_SHIELD_TEST_BLOCK"}}' |
+    context-shield hook codex
 )
 ```
 
@@ -66,19 +68,19 @@ Get a key from the [TypeSafe console](https://console.typesafe.ai/). Export `TYP
 Run the install command for either or both clients.
 
 ```sh
-context-sieve install codex
-context-sieve install claude
+context-shield install codex
+context-shield install claude
 ```
 
-Restart the CLI. In **Codex**, open `/hooks`, inspect the commands and trust both Context Sieve entries. In **Claude Code**, check `/hooks` for the entries below.
+Restart the CLI. In **Codex**, open `/hooks`, inspect the commands and trust both Context Shield entries. In **Claude Code**, check `/hooks` for the entries below.
 
 | Hook title | Event | Client |
 |---|---|---|
-| Context Sieve · Checking tool output | `PostToolUse` | Both |
-| Context Sieve · Reviewing subagent reply | `SubagentStop` | Both |
-| Context Sieve · Checking subagent handoff | `PreToolUse` on `SubagentHandback` | Claude Code |
+| Context Shield · Checking tool output | `PostToolUse` | Both |
+| Context Shield · Reviewing subagent reply | `SubagentStop` | Both |
+| Context Shield · Checking subagent handoff | `PreToolUse` on `SubagentHandback` | Claude Code |
 
-Run a normal task that calls a tool, then run `context-sieve status`. A running worker reports `ready demo=false`. This checks local availability only. Before the first check or after idle shutdown, `guard unavailable` is expected.
+Run a normal task that calls a tool, then run `context-shield status`. A running worker reports `ready demo=false`. This checks local availability only. Before the first check or after idle shutdown, `guard unavailable` is expected.
 
 ## What gets flagged?
 
@@ -100,24 +102,24 @@ These are intended outcomes. Jev can misclassify content. Each uncached check se
 Run these commands in a separate terminal. The first shows the 20 most recent policy flags. The second keeps watching for new ones.
 
 ```sh
-context-sieve logs --blocked --last 20
-context-sieve logs --blocked --follow
+context-shield logs --blocked --last 20
+context-shield logs --blocked --follow
 ```
 
-Use `context-sieve logs --json` to inspect all decision types, including checks that failed open. Look for the client, tool or event, triggered rules and available Jev scores. For `SubagentStop`, a flag can request a revised reply. It cannot confirm what eventually reached the parent.
+Use `context-shield logs --json` to inspect all decision types, including checks that failed open. Look for the client, tool or event, triggered rules and available Jev scores. For `SubagentStop`, a flag can request a revised reply. It cannot confirm what eventually reached the parent.
 
-By default, Context Sieve records local metadata without the original output. It cannot recover decisions from before logging began. See [audit logs](docs/reference.md#audit-logs) for rotation, optional content capture and how to disable logging.
+By default, Context Shield records local metadata without the original output. It cannot recover decisions from before logging began. See [audit logs](docs/reference.md#audit-logs) for rotation, optional content capture and how to disable logging.
 
 ## Customize, update or remove
 
 - **Customize** with [a policy snapshot](docs/reference.md#configuration). Optional `init` stores the key in a private plaintext settings file. Environment-only setups can skip it.
-- **Update** by repeating the Go installation, running `context-sieve stop`, and reinstalling the hooks. Review any changed definitions in Codex.
+- **Update** by repeating the Go installation, running `context-shield stop`, and reinstalling the hooks. Review any changed definitions in Codex.
 - **Remove** the hooks before deleting or moving the binary. The installer preserves unrelated settings and backs up existing configuration files locally.
 
 ```sh
-context-sieve uninstall codex
-context-sieve uninstall claude
-context-sieve stop
+context-shield uninstall codex
+context-shield uninstall claude
+context-shield stop
 ```
 
 Restart your clients. If you used `init`, remove the saved settings separately when no longer needed. Backups can contain sensitive settings.
@@ -125,8 +127,8 @@ Restart your clients. If you used `init`, remove the saved settings separately w
 ## Development
 
 ```sh
-git clone https://github.com/bojieli/context-sieve.git
-cd context-sieve
+git clone https://github.com/bojieli/context-shield.git
+cd context-shield
 go build .
 go test -race ./...
 python3 scripts/lazy.py

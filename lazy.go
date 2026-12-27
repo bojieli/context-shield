@@ -296,7 +296,7 @@ func ensure(ctx context.Context) bool {
 		}
 		cmd := exec.Command(exe, "worker", hex.EncodeToString(nonce[:]))
 		cmd.Dir = filepath.Dir(socket())
-		cmd.Env = []string{"HOME=" + home(), "SIEVE_SOCKET=" + socket()}
+		cmd.Env = []string{"HOME=" + home(), "CONTEXT_SHIELD_SOCKET=" + socket()}
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 		// Use a private pipe so the worker key is absent from argv, env and disk.
 		data, err := json.Marshal(cfg)
