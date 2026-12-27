@@ -8,6 +8,14 @@ Screen tool output and subagent replies in **Codex CLI** and **Claude Code**. Wh
 
 [中文指南](README.zh-CN.md) · [Quick start](#quick-start) · [Default policy](policy.json) · [Coverage and configuration](docs/reference.md)
 
+## Why Context Sieve exists
+
+A routine task can bring unexpected content into the main agent’s context. Imagine asking an agent to diagnose a failed test. A tool prints the full test fixture, or a subagent quotes it in a report. If that material violates the model provider’s usage policy, sending it back with the next turn can trigger the provider’s safeguards. The agent may stop responding before it explains the failure.
+
+The original idea was to use a hook to catch telltale keywords in a result before it reached the main agent. Context Sieve uses Jev to check the meaning of each covered result against your policy. That lets it consider what a passage is asking for, even when the wording changes.
+
+The goal is to keep flagged material out of the main context so the agent can continue with independent work. On supported paths, a hook can replace tool output or ask a subagent to revise its reply. Some background messages can bypass these hooks, and the provider still applies its own safeguards. Screening cannot guarantee an uninterrupted session.
+
 > [!IMPORTANT]
 > **Data leaves your machine.** The local worker sends covered results to [TypeSafe Jev](https://docs.typesafe.ai/introduction/quickstart). Results can include code, credentials, paths and private reports. Check [data retention](https://help.typesafe.ai/articles/5974925716) and your organization's permissions before enabling it.
 >
