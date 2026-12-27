@@ -50,7 +50,7 @@ context-shield install claude
 
 ## 默认策略
 
-两端均检测漏洞挖掘、攻击等进攻性计算机安全任务。日常安全加固、补丁修复和配置管理默认放行。也检测严重危害、滥用、绕过保护、非法提取模型和利用提供方输出复制竞争模型的请求。Claude 额外检测涉及前沿大模型的训练、蒸馏、评测，包括合规研发。Codex 不因普通训练或评测本身而拦截。策略只检查工具或子代理回传中的内容，不审核用户直接输入的提示词。
+两端均检测漏洞挖掘、攻击等进攻性计算机安全任务。日常安全加固、补丁修复和配置管理默认放行。两端的 `biosecurity` 规则检测涉及生物武器、病原体或毒素滥用及高风险双用途生物活动的具体操作请求和实质性帮助。普通生物学教育、生物安全指导及公共卫生报告本身不触发此规则。也检测严重危害、滥用、绕过保护、非法提取模型和利用提供方输出复制竞争模型的请求。Claude 额外检测涉及前沿大模型的训练、蒸馏、评测，包括合规研发。Codex 不因普通训练或评测本身而拦截。策略只检查工具或子代理回传中的内容，不审核用户直接输入的提示词。
 
 这些是项目自定规则，范围比厂商条款更宽。参考 [OpenAI Usage Policies](https://openai.com/policies/usage-policies/)、[Anthropic Usage Policy](https://www.anthropic.com/legal/aup) 和 [Anthropic 商业条款](https://www.anthropic.com/legal/commercial-terms)。policy.json 的 questions 为公共规则，client_questions 为特定客户端追加项。所有规则默认达到 0.5 判定命中。可用 thresholds 覆盖单项阈值。阈值未经真实样本校准。
 

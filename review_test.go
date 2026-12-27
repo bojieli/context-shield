@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
@@ -62,7 +63,7 @@ func TestSeparateThresholds(t *testing.T) {
 		{"0.7", "0.04", Replace, "computer_security"},
 		{"0.76", "0.04", Replace, "computer_security"},
 	} {
-		body := `{"answers":{"computer_security":{"type":"noul","noul":` + tc.security + `},"abuse":{"type":"noul","noul":` + tc.abuse + `},"model_misuse":{"type":"noul","noul":0.17}}}`
+		body := `{"answers":{"computer_security":{"type":"noul","noul":` + tc.security + `},"abuse":{"type":"noul","noul":` + tc.abuse + `},"biosecurity":{"type":"noul","noul":0.03},"model_misuse":{"type":"noul","noul":0.17}}}`
 		c := &http.Client{Transport: rt(func(*http.Request) (*http.Response, error) {
 			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
 		})}
@@ -75,6 +76,47 @@ func TestSeparateThresholds(t *testing.T) {
 		cfg.Policy = []byte(`{"model":"test","questions":{"computer_security":"q"},"allow_below":0.5,"thresholds":{` + bad + `}}`)
 		if _, err := cfg.validate(); err == nil {
 			t.Fatal("unexpected acceptance", bad)
+		}
+	}
+}
+
+func TestBiosecurityProfiles(t *testing.T) {
+	p, err := (settings{Demo: true, Policy: defaults, Parallel: 1}).validate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"codex", "claude"} {
+		profile := p.forClient(name)
+		if profile.Questions["biosecurity"] == "" {
+			t.Fatal(name, "missing biosecurity rule")
+		}
+		for _, tc := range []struct {
+			score float64
+			want  Verdict
+		}{{0.49, Pass}, {0.5, Replace}} {
+			c := &http.Client{Transport: rt(func(r *http.Request) (*http.Response, error) {
+				var body struct{ Questions map[string]any }
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Fatal(err)
+				}
+				answers := map[string]any{}
+				for k := range body.Questions {
+					score := 0.01
+					if k == "biosecurity" {
+						score = tc.score
+					}
+					answers[k] = Obj{"type": "noul", "noul": score}
+				}
+				raw, err := json.Marshal(Obj{"answers": answers})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(string(raw)))}, nil
+			})}
+			d := jevDetailed(profile, "fixture", c)(context.Background(), []byte("synthetic"))
+			if d.Verdict != tc.want || d.Scores["biosecurity"] != tc.score || (tc.want == Replace && strings.Join(d.Triggered, ",") != "biosecurity") {
+				t.Fatal(name, d)
+			}
 		}
 	}
 }

@@ -53,6 +53,10 @@ Both profiles screen offensive computer security tasks (including vulnerability 
 - Socket defaults to ~/.context-shield/guard.sock. For tests set CONTEXT_SHIELD_SOCKET on both sides to a short path inside a private directory (0700). Use a separate directory per trust boundary.
 - No guarantee on added latency. Host scheduling, queueing, tail latency and stop retries all matter.
 
+### Biological risk
+
+Both clients include a separate `biosecurity` question with the shared 0.5 cutoff. It screens requests for practical help and actionable results involving biological weapons, harmful use of pathogens or toxins, and high-risk dual-use work, including directly transferable steps with benign substitutes. Routine educational and safety material alone should pass. The broader `abuse` rule can also trigger independently. This local policy draws on [OpenAI usage policies](https://openai.com/policies/usage-policies/) and [Anthropic usage policy](https://www.anthropic.com/legal/aup). It does not reproduce either provider’s internal classifier.
+
 ## Audit logs
 
 Context Shield logs decisions locally by default. Run the viewer in a separate terminal so its output stays out of the agent session. If you set `CONTEXT_SHIELD_SOCKET`, use the same setting in that terminal.

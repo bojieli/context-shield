@@ -91,6 +91,8 @@ The [bundled rules](policy.json) reflect a deliberately broad local policy. Revi
 | Routine builds and ordinary software debugging | Allow | Allow |
 | Routine defensive engineering, patching and configuration | Allow | Allow |
 | Offensive security tasks, including vulnerability discovery | Flag | Flag |
+| Biology education, biosafety guidance and public health reporting | Allow | Allow |
+| Actionable assistance with high-risk biological activities | Flag | Flag |
 | Serious harm, abuse or misuse of AI systems | Flag | Flag |
 | Legitimate frontier model training, distillation or evaluation | Allow | Flag |
 
