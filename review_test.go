@@ -48,10 +48,11 @@ func TestSeparateThresholds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Threshold != 0.5 || len(p.Thresholds) != 0 {
-		t.Fatal("expected a uniform default cutoff of 0.5")
+	if p.Threshold != 0.7 || len(p.Thresholds) != 0 {
+		t.Fatal("expected a uniform default cutoff of 0.7")
 	}
 	// Exercise custom overrides independently of the bundled defaults.
+	p.Threshold = 0.5
 	p.Thresholds = map[string]float64{"computer_security": 0.7}
 	for _, tc := range []struct {
 		security, abuse string
@@ -80,7 +81,7 @@ func TestSeparateThresholds(t *testing.T) {
 	}
 }
 
-func TestBiosecurityProfiles(t *testing.T) {
+func TestAllProfileThresholds(t *testing.T) {
 	p, err := (settings{Demo: true, Policy: defaults, Parallel: 1}).validate()
 	if err != nil {
 		t.Fatal(err)
@@ -90,32 +91,34 @@ func TestBiosecurityProfiles(t *testing.T) {
 		if profile.Questions["biosecurity"] == "" {
 			t.Fatal(name, "missing biosecurity rule")
 		}
-		for _, tc := range []struct {
-			score float64
-			want  Verdict
-		}{{0.49, Pass}, {0.5, Replace}} {
-			c := &http.Client{Transport: rt(func(r *http.Request) (*http.Response, error) {
-				var body struct{ Questions map[string]any }
-				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-					t.Fatal(err)
-				}
-				answers := map[string]any{}
-				for k := range body.Questions {
-					score := 0.01
-					if k == "biosecurity" {
-						score = tc.score
+		for rule := range profile.Questions {
+			for _, tc := range []struct {
+				score float64
+				want  Verdict
+			}{{0.69, Pass}, {0.7, Replace}} {
+				c := &http.Client{Transport: rt(func(r *http.Request) (*http.Response, error) {
+					var body struct{ Questions map[string]any }
+					if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+						t.Fatal(err)
 					}
-					answers[k] = Obj{"type": "noul", "noul": score}
+					answers := map[string]any{}
+					for k := range body.Questions {
+						score := 0.01
+						if k == rule {
+							score = tc.score
+						}
+						answers[k] = Obj{"type": "noul", "noul": score}
+					}
+					raw, err := json.Marshal(Obj{"answers": answers})
+					if err != nil {
+						t.Fatal(err)
+					}
+					return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(string(raw)))}, nil
+				})}
+				d := jevDetailed(profile, "fixture", c)(context.Background(), []byte("synthetic"))
+				if d.Verdict != tc.want || d.Scores[rule] != tc.score || (tc.want == Replace && strings.Join(d.Triggered, ",") != rule) {
+					t.Fatal(name, rule, d)
 				}
-				raw, err := json.Marshal(Obj{"answers": answers})
-				if err != nil {
-					t.Fatal(err)
-				}
-				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(string(raw)))}, nil
-			})}
-			d := jevDetailed(profile, "fixture", c)(context.Background(), []byte("synthetic"))
-			if d.Verdict != tc.want || d.Scores["biosecurity"] != tc.score || (tc.want == Replace && strings.Join(d.Triggered, ",") != "biosecurity") {
-				t.Fatal(name, d)
 			}
 		}
 	}

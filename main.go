@@ -44,7 +44,7 @@ func serve(cfg settings, token string) error {
 		judge := jevDetailed(p.forClient(name), cfg.Key, client)
 		if cfg.Demo {
 			judge = func(_ context.Context, b []byte) Decision {
-				d := Decision{Model: "demo", Threshold: 0.5, Verdict: Pass, Scores: map[string]float64{"demo_marker": 0}}
+				d := Decision{Model: "demo", Threshold: p.Threshold, Verdict: Pass, Scores: map[string]float64{"demo_marker": 0}}
 				if bytes.Contains(b, []byte("CONTEXT_SHIELD_TEST_BLOCK")) || (name == "claude" && bytes.Contains(b, []byte("CONTEXT_SHIELD_TEST_FRONTIER"))) {
 					d.Scores["demo_marker"] = 1
 					d.Triggered = []string{"demo_marker"}

@@ -63,7 +63,7 @@ context-shield install claude
 
 两端共用 `computer_security`、`biosecurity`、`abuse` 和 `model_misuse`。Claude Code 额外启用 `frontier_training`、`frontier_distillation` 和 `frontier_evaluation`。日志中的规则名与配置一致。
 
-**任一规则达到 0.5 即命中**，各项分数不取平均值。例如，`biosecurity` 得分 0.49 时通过该项检查，得分 0.50 时命中。可[单独调整某条规则的阈值](docs/reference.md#per-rule-thresholds)。这些是项目自定规则，阈值未经代表性样本校准，实际判定可能有误。
+**任一规则达到 0.7 即命中**，各项分数不取平均值。例如，`biosecurity` 得分 0.69 时通过该项检查，得分 0.70 时命中。可[单独调整某条规则的阈值](docs/reference.md#per-rule-thresholds)。这些是项目自定规则，阈值未经代表性样本校准，实际判定可能有误。
 
 ## 为什么结果被过滤了？
 

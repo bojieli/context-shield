@@ -44,7 +44,7 @@ Use this command from the parent's shell tool in place of native delegation for 
 
 ## Decisions and latency
 
-Each covered result uses a local socket for health checks and review. The daemon reuses HTTP connections and sends one [Jev System One request](https://docs.typesafe.ai/introduction/quickstart) with all [Noul questions](https://docs.typesafe.ai/primitives/noul). For a valid response, any score at or above its cutoff triggers the policy. The default cutoff is `allow_below` (0.5). All bundled rules use this cutoff. An optional `thresholds` object overrides individual rules. Existing custom policies without overrides retain their global cutoff. Calibrate with representative multilingual data. They cannot reproduce any provider's internal judgments.
+Each covered result uses a local socket for health checks and review. The daemon reuses HTTP connections and sends one [Jev System One request](https://docs.typesafe.ai/introduction/quickstart) with all [Noul questions](https://docs.typesafe.ai/primitives/noul). For a valid response, any score at or above its cutoff triggers the policy. The default cutoff is `allow_below` (0.7). All bundled rules use this cutoff. An optional `thresholds` object overrides individual rules. Existing custom policies without overrides retain their global cutoff. Calibrate with representative multilingual data. They cannot reproduce any provider's internal judgments.
 
 Both profiles screen offensive computer security tasks (including vulnerability discovery), serious harm and model abuse. Claude additionally flags frontier model training, distillation and evaluation including legitimate research. These local rules are intentionally broader than [OpenAI usage policies](https://openai.com/policies/usage-policies/), [Anthropic usage policy](https://www.anthropic.com/legal/aup) and [commercial terms](https://www.anthropic.com/legal/commercial-terms). Edit questions and client_questions in policy.json. Only returned content is screened, including requests embedded in results. Direct user prompts remain unchanged.
 
@@ -55,12 +55,12 @@ Both profiles screen offensive computer security tasks (including vulnerability 
 
 ### Per-rule thresholds
 
-All rules use `allow_below` unless you set an override. To change one cutoff, copy the complete [policy file](../policy.json) and add a top-level `thresholds` object alongside `questions`. For example, this fragment raises the cutoff for one rule to 0.6.
+All rules use `allow_below` unless you set an override. To change one cutoff, copy the complete [policy file](../policy.json) and add a top-level `thresholds` object alongside `questions`. For example, this fragment raises the cutoff for one rule to 0.8.
 
 ```json
 {
   "thresholds": {
-    "computer_security": 0.6
+    "computer_security": 0.8
   }
 }
 ```
@@ -71,7 +71,7 @@ With `TYPESAFE_API_KEY` set, run `context-shield init --policy /path/to/your-pol
 
 ### Biological risk
 
-Both clients include a separate `biosecurity` question with the shared 0.5 cutoff. It screens requests for practical help and actionable results involving biological weapons, harmful use of pathogens or toxins, and high-risk dual-use work, including directly transferable steps with benign substitutes. Routine educational and safety material alone should pass. The broader `abuse` rule can also trigger independently. This local policy draws on [OpenAI usage policies](https://openai.com/policies/usage-policies/) and [Anthropic usage policy](https://www.anthropic.com/legal/aup). It does not reproduce either provider’s internal classifier.
+Both clients include a separate `biosecurity` question with the shared 0.7 cutoff. It screens requests for practical help and actionable results involving biological weapons, harmful use of pathogens or toxins, and high-risk dual-use work, including directly transferable steps with benign substitutes. Routine educational and safety material alone should pass. The broader `abuse` rule can also trigger independently. This local policy draws on [OpenAI usage policies](https://openai.com/policies/usage-policies/) and [Anthropic usage policy](https://www.anthropic.com/legal/aup). It does not reproduce either provider’s internal classifier.
 
 ## Audit logs
 

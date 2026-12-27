@@ -98,7 +98,7 @@ Both clients check `computer_security`, `biosecurity`, `abuse` and `model_misuse
 | Serious harm, abuse or misuse of AI systems | Flag | Flag |
 | Legitimate frontier model training, distillation or evaluation | Allow | Flag |
 
-**When does a score trigger a flag?** Each rule has a default cutoff of **0.5**, inclusive. For example, a `biosecurity` score of 0.49 passes that rule, while 0.50 flags it. Any one rule can flag the result. Scores are never averaged.
+**When does a score trigger a flag?** Each rule has a default cutoff of **0.7**, inclusive. For example, a `biosecurity` score of 0.69 passes that rule, while 0.70 flags it. Any one rule can flag the result. Scores are never averaged.
 
 These are local screening preferences. Jev can make mistakes, and the cutoffs have not been calibrated on a representative dataset. See [how to override a single cutoff](docs/reference.md#per-rule-thresholds).
 
