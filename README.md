@@ -4,17 +4,21 @@
 [![Go 1.23+](https://img.shields.io/badge/Go-1.23%2B-007d9c)](https://go.dev/dl/)
 [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-Screen tool output and subagent replies in **Codex CLI** and **Claude Code**. When a result matches your policy, Context Shield can replace it with a short notice so the agent can continue with other work.
+**Ever left Claude Code or Codex CLI running overnight, only to wake up and find it stopped 12 minutes in?**
+
+You asked it to fix a failing test. A subagent quoted a test fixture in its report. That was enough to trigger the model provider’s safeguards. The rest of the night went unused.
+
+**Context Shield** screens tool output and subagent replies before they reach the main agent. When a result matches a rule, it can replace the output with a short notice or ask the subagent to revise its reply, so the agent can keep working on independent tasks.
 
 [中文指南](README.zh-CN.md) · [Quick start](#quick-start) · [Default policy](policy.json) · [Coverage and configuration](docs/reference.md)
 
-## Why Context Shield exists
+<a id="why-context-shield-exists"></a>
 
-A routine task can bring unexpected content into the main agent’s context. Imagine asking an agent to diagnose a failed test. A tool prints the full test fixture, or a subagent quotes it in a report. If that material violates the model provider’s usage policy, sending it back with the next turn can trigger the provider’s safeguards. The agent may stop responding before it explains the failure.
+## How it works
 
-The original idea was to use a hook to catch telltale keywords in a result before it reached the main agent. Context Shield uses Jev to check the meaning of each covered result against your policy. That lets it consider what a passage is asking for, even when the wording changes.
+The first idea was a hook that looked for keywords. Context Shield uses [Jev](https://docs.typesafe.ai/introduction/quickstart) to judge what a passage means against your policy. That distinction matters when a test fixture quotes a request that the agent was never asked to carry out.
 
-The goal is to keep flagged material out of the main context so the agent can continue with independent work. On supported paths, a hook can replace tool output or ask a subagent to revise its reply. Some background messages can bypass these hooks, and the provider still applies its own safeguards. Screening cannot guarantee an uninterrupted session.
+The hooks work with your existing CLI login and model endpoint. Some background messages can bypass them, and provider safeguards still apply. Screening cannot guarantee an uninterrupted run.
 
 > [!IMPORTANT]
 > **Data leaves your machine.** The local worker sends covered results to [TypeSafe Jev](https://docs.typesafe.ai/introduction/quickstart). Results can include code, credentials, paths and private reports. Check [data retention](https://help.typesafe.ai/articles/5974925716) and your organization's permissions before enabling it.
