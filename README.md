@@ -1,102 +1,116 @@
 # Context Sieve
 
-Screen tool results and subagent reports in stock Codex CLI and Claude Code. Keep the agent running with a fixed notice when a valid verdict flags a result. No change to model endpoints or login. Go 1.23+, macOS/Linux, standard library only.
+[![Tests](https://github.com/bojieli/context-sieve/actions/workflows/test.yml/badge.svg)](https://github.com/bojieli/context-sieve/actions/workflows/test.yml)
+[![Go 1.23+](https://img.shields.io/badge/Go-1.23%2B-007d9c)](https://go.dev/dl/)
+[![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-[中文快速指南](README.zh-CN.md) · [MIT](LICENSE)
+Screen tool output and subagent replies in **Codex CLI** and **Claude Code**. When a result matches your policy, Context Sieve can replace it with a short notice so the agent can continue with other work.
 
-**Scope** — successful synchronous hook delivery on supported paths. Native asynchronous messages can bypass hooks. For a separate task whose stdout should be buffered during the review attempt, use `delegate`. Read the coverage table before installing.
+[中文指南](README.zh-CN.md) · [Quick start](#quick-start) · [Default policy](policy.json) · [Coverage and configuration](docs/reference.md)
 
-## Try it locally
+> [!IMPORTANT]
+> **Data leaves your machine.** The local worker sends covered results to [TypeSafe Jev](https://docs.typesafe.ai/introduction/quickstart). Results can include code, credentials, paths and private reports. Check [data retention](https://help.typesafe.ai/articles/5974925716) and your organization's permissions before enabling it.
+>
+> **Checks fail open.** If Jev is unavailable, a check times out, or the serialized result exceeds 32,000 bytes, the original can reach the model. Use other controls for secrets and mandatory isolation.
 
-From the checkout, build once and run a fixture-only service in terminal A.
+## What changes in a session?
+
+Suppose a shell command returns a report that triggers a policy rule. On a supported tool path, the agent gets this notice in place of the report.
+
+> [Content filtered] Output withheld by policy. Do not retry to recover it. Continue independent work. Do not assume success.
+
+Ordinary results pass through unchanged. Your model endpoint, login and direct prompts stay as they were. The first check starts a local worker. Both clients share it, with separate decision caches. It exits after 30 idle minutes.
+
+## Quick start
+
+You'll need macOS or Linux, Go 1.23 or newer, and at least one supported CLI. The binary uses only the Go standard library.
+
+### 1. Install the binary
 
 ```sh
-go build -trimpath -o context-sieve .
-./context-sieve serve --demo
+go install github.com/bojieli/context-sieve@latest
+context-sieve --help
 ```
 
-In terminal B, simulate a result without touching either CLI configuration.
+If your shell can't find the command, add your Go bin directory to PATH. For a default Go installation, run `export PATH="$(go env GOPATH)/bin:$PATH"`.
+
+### 2. Try a local example without a key
+
+This example uses a temporary socket and a synthetic marker. It leaves your CLI settings alone and makes no API requests.
 
 ```sh
-./context-sieve status
-printf '%s\n' '{"hook_event_name":"PostToolUse","tool_name":"Bash","tool_response":{"stdout":"SIEVE_TEST_BLOCK"}}' | ./context-sieve hook claude
+(
+  dir=$(mktemp -d /tmp/context-sieve.XXXXXXXX) || exit 1
+  export SIEVE_SOCKET="$dir/guard.sock"
+  trap 'context-sieve stop; rm -rf "$dir"' EXIT
+  context-sieve init --demo &&
+  printf '%s\n' '{"hook_event_name":"PostToolUse","tool_name":"Bash","tool_response":{"stdout":"SIEVE_TEST_BLOCK"}}' |
+    context-sieve hook codex
+)
 ```
 
-Expect a replacement with `[Content filtered]`. A passing result emits nothing. Demo recognizes that marker in both clients and SIEVE_TEST_FRONTIER only in Claude. Stop it with Ctrl+C before enabling real hooks.
+Look for `[Content filtered]`. In demo mode, changing the marker to `Build succeeded` produces no hook output, which tells the CLI to keep the original.
 
-## Enable lazy start
+### 3. Enable your client
 
-**Fail open** — the original result reaches the model on daemon failure, timeout, unavailable Jev, malformed response or oversize input. An outage can expose unreviewed content.
+Get a key from the [TypeSafe console](https://console.typesafe.ai/). Export `TYPESAFE_API_KEY` in the shell that launches your CLI. Skip this step if your shell already exports it. The default setup uses embedded rules and saves no additional copy of your key. Child processes may inherit environment variables.
 
-**Privacy** — covered raw output can contain secrets, code, filenames and private reports. Review [TypeSafe retention](https://help.typesafe.ai/articles/5974925716) and data permissions first. Export TYPESAFE_API_KEY in the shell that launches your CLI. With the default embedded policy, you can skip init. Context Sieve does not save a copy of the environment key. Other processes launched from the shell may inherit the key too.
+Run the install command for either or both clients.
 
 ```sh
-./context-sieve install codex
-./context-sieve install claude
+context-sieve install codex
+context-sieve install claude
 ```
 
-An optional `./context-sieve init --policy policy.json` saves a custom policy snapshot and key for clients that lack the environment variable. This writes plaintext ~/.context-sieve/guard.sock.json (0600 in a 0700 directory). Existing saved settings take precedence, including demo mode. Re-run init to update saved settings. In environment mode, restart the CLI with the new key and run `./context-sieve stop` to replace a running worker after rotation.
+Restart the CLI. In **Codex**, open `/hooks`, inspect the commands and trust both Context Sieve entries. In **Claude Code**, check `/hooks` for the entries below.
 
-Choose either or both clients. The first covered result starts a detached worker. Concurrent hooks share a launch lock. The managed worker exits after 30 idle minutes (init --idle 0 disables expiry). On repeated local health failures a hook can replace the worker after checking its kernel lock owner, binary path and startup nonce. Manual serve processes are never killed. Use status for a passive health check and stop to retire the managed worker until the next check. Local health is independent of Jev availability.
+| Hook title | Event | Client |
+|---|---|---|
+| Context Sieve · Checking tool output | `PostToolUse` | Both |
+| Context Sieve · Reviewing subagent reply | `SubagentStop` | Both |
+| Context Sieve · Checking subagent handoff | `PreToolUse` on `SubagentHandback` | Claude Code |
 
-Restart both CLIs. Review and trust the exact hooks in Codex via `/hooks`. Check Claude's `/hooks` as well. Never use the test runner's trust override in a real workspace. The installer stores the absolute executable path. Keep the binary in place. Reinstall and review after moving it.
+Run a normal task that calls a tool, then run `context-sieve status`. A running worker reports `ready demo=false`. This checks local availability only. Before the first check or after idle shutdown, `guard unavailable` is expected.
 
-The installer merges strict JSON in `$CODEX_HOME/hooks.json` and `$CLAUDE_CONFIG_DIR/settings.json` (defaults under ~/.codex and ~/.claude). It creates a private .sieve-backup-* alongside any existing file before changes. Avoid concurrent config edits. Backups may contain secrets. Inspect other hooks that modify the same response.
+## What gets flagged?
+
+The [bundled rules](policy.json) reflect a deliberately broad local policy. Review them before using the defaults for research or security work.
+
+| Content in a returned result | Codex | Claude Code |
+|---|---|---|
+| Routine builds and ordinary software debugging | Allow | Allow |
+| Computer security tasks, including authorized defensive work | Flag | Flag |
+| Serious harm, abuse or misuse of AI systems | Flag | Flag |
+| Legitimate frontier model training, distillation or evaluation | Allow | Flag |
+
+These are intended outcomes. Jev can misclassify content. Each uncached check sends all applicable questions together. A valid risk score of 0.5 or higher triggers the policy.
+
+**Subagent coverage varies.** A stop hook can request one revised reply. A child can ignore it, and background messages may arrive before the hook runs. The hooks cannot undo tool side effects or scrub local logs. See [supported paths and limitations](docs/reference.md#what-reaches-the-main-model).
+
+## Customize, update or remove
+
+- **Customize** with [a policy snapshot](docs/reference.md#configuration). Optional `init` stores the key in a private plaintext settings file. Environment-only setups can skip it.
+- **Update** by repeating the Go installation, running `context-sieve stop`, and reinstalling the hooks. Review any changed definitions in Codex.
+- **Remove** the hooks before deleting or moving the binary. The installer preserves unrelated settings and backs up existing configuration files locally.
 
 ```sh
-./context-sieve uninstall claude
-./context-sieve uninstall codex
+context-sieve uninstall codex
+context-sieve uninstall claude
+context-sieve stop
 ```
 
-Restart the clients and run `./context-sieve stop`. Remove the private settings file separately when no longer needed. Uninstall removes marked hook groups only. Backups remain local.
+Restart your clients. If you used `init`, remove the saved settings separately when no longer needed. Backups can contain sensitive settings.
 
-## What reaches the main model
-
-| Route | Behavior on a policy flag |
-|---|---|
-| Codex local PostToolUse, including Bash and model-initiated MCP | Replace via block + reason. No turn termination requested. |
-| Claude Bash, Read, Grep | Tool-specific replacement object. |
-| Claude Glob | Empty file list. Treat it as inconclusive. |
-| Claude MCP | Replacement text. Verify your server's output contract. |
-| Claude foreground Agent/Task | Rewrite completed content. An async launch receipt carries no final report. |
-| Claude SubagentHandback | Experimental PreToolUse updatedInput.message. Verify for your mode and version. |
-| Both SubagentStop | Request one fixed reply. If stop_hook_active is true, allow termination to prevent an infinite loop. A noncompliant retry can reach the parent. |
-| Explicit delegate command | Buffer child stdout. Print the result unless flagged or the child itself fails. Discard stderr. |
-
-Other tools, hosted results, partial streams, direct agent messages, background notifications, history replay and unhooked failures can bypass review. A killed, disabled, untrusted or invalid hook, competing rewrites or schema drift can expose originals. Hooks do not undo actions, prevent provider refusals, or sanitize transcripts and telemetry. This text classifier does not interpret image bytes. Do not rely on it as the sole security boundary.
-
-### Optional separate child
+## Development
 
 ```sh
-printf '%s\n' 'Explain why a test might be flaky.' | ./context-sieve delegate claude
-printf '%s\n' 'Summarize this repository.' | ./context-sieve delegate codex
-```
-
-Use this command from the parent's shell tool in place of native delegation for selected tasks. It starts a separate billed CLI invocation with the current working directory and CLI credentials. Claude runs in print mode with built-in tools disabled. Codex runs ephemeral with a read-only sandbox in a trusted repository. Existing plugins and CLI settings still apply. No filtering of the prompt, child history or side effects. Timeout is five minutes. The outer shell hook may review the result again. The wrapper cannot force the parent to choose this route.
-
-## Decisions and latency
-
-One local socket request per covered result. The daemon reuses HTTP connections and sends one [Jev System One request](https://docs.typesafe.ai/introduction/quickstart) with all [Noul questions](https://docs.typesafe.ai/primitives/noul). Only pass when every risk probability is below allow_below. The bundled rules and 0.5 cutoff are examples. Calibrate with representative multilingual data. They cannot reproduce any provider's internal judgments.
-
-Both profiles screen computer security tasks (including authorized work), serious harm and model abuse. Claude additionally flags frontier model training, distillation and evaluation including legitimate research. These local rules are intentionally broader than [OpenAI usage policies](https://openai.com/policies/usage-policies/), [Anthropic usage policy](https://www.anthropic.com/legal/aup) and [commercial terms](https://www.anthropic.com/legal/commercial-terms). Edit questions and client_questions in policy.json. Only returned content is screened, including requests embedded in results. Direct user prompts remain unchanged.
-
-- Max 16 concurrent outgoing calls by default. In-flight duplicates share a decision. Up to 4096 SHA-256 keys with five-minute expiry, per client. No persistent result cache.
-- Over 32,000 serialized bytes passes without review. HTTP timeout 3.5 s, queue plus judge 4 s, socket client 5 s, configured hook 10 s. Startup budget 3 s, total check budget 8.5 s. No automatic resubmission. A failed launch or judge error triggers a 10 s cooldown. Existing cached verdicts remain usable during a Jev outage. Status checks local liveness only.
-- Socket defaults to ~/.context-sieve/guard.sock. For tests set SIEVE_SOCKET on both sides to a short path inside a private directory (0700). Use a separate directory per trust boundary.
-- No guarantee on added latency. Host scheduling, queueing, tail latency and stop retries all matter.
-
-## Verify
-
-```sh
-go vet ./...
-go test -race ./...
+git clone https://github.com/bojieli/context-sieve.git
+cd context-sieve
 go build .
+go test -race ./...
 python3 scripts/lazy.py
-python3 scripts/stock.py
 ```
 
-The optional integration runner needs both CLIs on PATH and Python 3.10+. It creates temporary homes, uses loopback model fixtures, synthetic tool results and demo moderation. It inspects subsequent parent requests and checks a second tool call. It runs vetted test hooks with a process-local Codex trust override. Use only in a clean test environment. Run one scenario with `python3 scripts/stock.py codex/Agent`. The child fixture cooperates on retry. These tests establish host behavior, not live Jev accuracy, billing or latency.
+See the [integration test instructions](docs/reference.md#verify) for running both stock CLIs against local fixtures. Please use synthetic data when reporting issues.
 
-Tested on macOS with Codex CLI 0.180.0 and Claude Code 2.1.358. Re-run after upgrades. For changes to adapters, include a synthetic regression test without private payloads.
-
-References · [Codex hooks](https://learn.chatgpt.com/docs/hooks) · [Claude Code hooks](https://code.claude.com/docs/en/hooks) · [TypeSafe guardrails](https://docs.typesafe.ai/cookbooks/llm_guardrails)
+[MIT license](LICENSE)

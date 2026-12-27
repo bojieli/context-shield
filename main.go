@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"log"
@@ -123,7 +124,26 @@ func local(ctx context.Context, route string, b []byte, timeout time.Duration) s
 	}
 	return string(out)
 }
+
+const help = `Context Sieve screens tool output and subagent replies with Jev.
+
+  context-sieve install codex       Add user hooks, then review them in /hooks
+  context-sieve install claude      Add user hooks, then restart Claude Code
+  context-sieve uninstall CLIENT    Remove only Context Sieve hooks
+  context-sieve status              Check the local worker without starting it
+  context-sieve stop                Stop the managed worker until the next check
+  context-sieve delegate CLIENT     Run a child task using a prompt from stdin
+  context-sieve serve --help        Show foreground server options
+  context-sieve init --help         Show optional saved settings (includes key)
+
+CLIENT is codex or claude. Export TYPESAFE_API_KEY before launching the CLI.
+Covered output goes to TypeSafe. If screening fails, the original passes through.`
+
 func run(args []string) error {
+	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" || args[0] == "help" {
+		fmt.Println(help)
+		return nil
+	}
 	if len(args) > 0 {
 		switch args[0] {
 		case "serve":
@@ -159,7 +179,16 @@ func run(args []string) error {
 					return nil
 				}
 				if args[0] != "hook" {
-					return configure(args[1], args[0] == "install")
+					if err := configure(args[1], args[0] == "install"); err != nil {
+						return err
+					}
+					if args[0] == "install" {
+						fmt.Println("Restart", args[1], "and review Context Sieve in /hooks.")
+						if args[1] == "codex" {
+							fmt.Println("Trust both hook definitions before use.")
+						}
+					}
+					return nil
 				}
 				var e Event
 				if err := json.NewDecoder(os.Stdin).Decode(&e); err != nil {
@@ -176,7 +205,7 @@ func run(args []string) error {
 	return errors.New("usage: context-sieve (init|serve) [-demo] [-parallel 16] [-policy file] | status | stop | (install|uninstall|hook|delegate) (codex|claude)")
 }
 func main() {
-	if err := run(os.Args[1:]); err != nil {
+	if err := run(os.Args[1:]); err != nil && !errors.Is(err, flag.ErrHelp) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

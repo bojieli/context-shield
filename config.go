@@ -10,6 +10,13 @@ import (
 	"strings"
 )
 
+// Codex also uses the running status as the title in its /hooks browser.
+var hookTitles = map[string]string{
+	"PostToolUse":  "Context Sieve · Checking tool output",
+	"SubagentStop": "Context Sieve · Reviewing subagent reply",
+	"PreToolUse":   "Context Sieve · Checking subagent handoff",
+}
+
 func configPath(client string) string {
 	env, file := "CODEX_HOME", "hooks.json"
 	if client == "claude" {
@@ -77,7 +84,7 @@ func configure(client string, install bool) error {
 			kept = append(kept, item)
 		}
 		if install {
-			h := Obj{"type": "command", "command": cmd, "timeout": 10}
+			h := Obj{"type": "command", "command": cmd, "timeout": 10, "statusMessage": hookTitles[event]}
 			group := Obj{"hooks": []any{h}}
 			if pattern != "" {
 				group["matcher"] = pattern

@@ -201,3 +201,36 @@ func TestJevTransportFailOpen(t *testing.T) {
 		}
 	}
 }
+
+func TestNamedHooks(t *testing.T) {
+	for _, client := range []string{"codex", "claude"} {
+		t.Setenv("CODEX_HOME", t.TempDir())
+		t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+		for range 2 {
+			if err := configure(client, true); err != nil {
+				t.Fatal(err)
+			}
+		}
+		data, err := os.ReadFile(configPath(client))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var cfg struct {
+			Hooks map[string][]struct {
+				Hooks []struct{ StatusMessage string }
+			}
+		}
+		if err = json.Unmarshal(data, &cfg); err != nil {
+			t.Fatal(err)
+		}
+		for event, title := range hookTitles {
+			if client == "codex" && event == "PreToolUse" {
+				continue
+			}
+			groups := cfg.Hooks[event]
+			if len(groups) != 1 || len(groups[0].Hooks) != 1 || groups[0].Hooks[0].StatusMessage != title || !strings.HasPrefix(title, "Context Sieve · ") {
+				t.Errorf("unexpected %s %s hooks: %v", client, event, groups)
+			}
+		}
+	}
+}

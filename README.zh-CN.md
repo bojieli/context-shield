@@ -4,23 +4,31 @@
 
 **故障时放行原文（fail-open）**。只有有效的 Jev 判定命中策略才触发替换或要求子代理重答。缺少密钥、服务启动失败、Jev 连接失败、超时、限流、响应异常、超过 32000 字节时，未经审核的原始结果可能进入模型。不要将它用作强制隔离边界。
 
+[English](README.md) · [默认策略](policy.json) · [配置与测试](docs/reference.md)
+
 ## 一次性配置
 
-macOS 或 Linux，Go 1.23 以上。在项目目录构建。真实审核会把工具输出、代码、路径、子代理回复等原文发往 [TypeSafe](https://help.typesafe.ai/articles/5974925716)。启用前确认授权。
+macOS 或 Linux，Go 1.23 以上。确保 Go 的可执行目录在 PATH 中。真实审核会把工具输出、代码、路径、子代理回复等原文发往 [TypeSafe](https://help.typesafe.ai/articles/5974925716)。启用前确认授权。
 
 默认策略已编译进程序。启动 CLI 的终端导出 TYPESAFE_API_KEY 即可，无需 init。修改 ~/.zshrc 后请打开新终端，再从该终端启动客户端。环境变量可能被同一终端启动的其他进程继承。
 
 ```sh
-go build -trimpath -o context-sieve .
-./context-sieve install codex
-./context-sieve install claude
+go install github.com/bojieli/context-sieve@latest
+context-sieve install codex
+context-sieve install claude
 ```
 
-默认模式不会另存密钥。轮换密钥后，重启 CLI 并运行 ./context-sieve stop，下次审核会使用新密钥。
+默认模式不会另存密钥。轮换密钥后，重启 CLI 并运行 context-sieve stop，下次审核会使用新密钥。
 
-只有需要自定义策略或无法继承环境变量时才需要可选的 `./context-sieve init --policy policy.json`。它将密钥和策略快照以明文写入 ~/.context-sieve/guard.sock.json（文件 0600，目录 0700）。已有的保存配置优先，包括演示模式。更新保存配置时重新执行 init。可用 SIEVE_SOCKET 指定私有目录中的绝对路径，客户端和 init 需保持一致。
+只有需要自定义策略或无法继承环境变量时才需要可选的 `context-sieve init --policy policy.json`。它将密钥和策略快照以明文写入 ~/.context-sieve/guard.sock.json（文件 0600，目录 0700）。已有的保存配置优先，包括演示模式。更新保存配置时重新执行 init。可用 SIEVE_SOCKET 指定私有目录中的绝对路径，客户端和 init 需保持一致。
 
 安装命令按需执行。默认合并 ~/.codex/hooks.json 和 ~/.claude/settings.json 中的严格 JSON，修改前在同目录保存私有备份。支持 CODEX_HOME 和 CLAUDE_CONFIG_DIR。不要移动已安装的二进制。重启客户端，在 Codex 的 /hooks 中审核并信任相应定义，在 Claude Code 的 /hooks 中检查加载情况。
+
+| Hook 标题 | 触发时机 |
+|---|---|
+| Context Sieve · Checking tool output | 工具返回结果后 |
+| Context Sieve · Reviewing subagent reply | 子代理准备结束时 |
+| Context Sieve · Checking subagent handoff | Claude Code 子代理通过 SubagentHandback 交付报告前 |
 
 ## 日常运行
 
@@ -52,15 +60,16 @@ go build -trimpath -o context-sieve .
 可用独立子进程控制 stdout 交付，按所选子客户端的策略审核。命中才替换，审核不可用时交付原文。子进程自身失败、超出五分钟或输出超过缓冲限制时仍返回失败提示，丢弃 stderr。使用现有 CLI 认证，产生独立模型用量。
 
 ```sh
-printf '%s\n' '总结当前仓库的目录结构' | ./context-sieve delegate codex
-printf '%s\n' '解释单元测试为何会偶发失败' | ./context-sieve delegate claude
+printf '%s\n' '总结当前仓库的目录结构' | context-sieve delegate codex
+printf '%s\n' '解释单元测试为何会偶发失败' | context-sieve delegate claude
 ```
 
 ## 离线测试和卸载
 
-以下测试使用临时配置和模拟判定，不需 Jev 密钥。stock.py 使用原版 CLI 和本机模拟模型端点，仅在临时配置中对测试 Hook 使用单次信任覆盖。子代理样本会按要求重答。
+在源码仓库根目录运行。以下测试使用临时配置和模拟判定，不需 Jev 密钥。stock.py 使用原版 CLI 和本机模拟模型端点，仅在临时配置中对测试 Hook 使用单次信任覆盖。子代理样本会按要求重答。
 
 ```sh
+go build .
 go vet ./...
 go test -race ./...
 python3 scripts/lazy.py
@@ -70,7 +79,7 @@ python3 scripts/stock.py
 卸载后重启客户端。若不再使用，请另外删除自己的设置文件和不再需要的配置备份。
 
 ```sh
-./context-sieve uninstall codex
-./context-sieve uninstall claude
-./context-sieve stop
+context-sieve uninstall codex
+context-sieve uninstall claude
+context-sieve stop
 ```
