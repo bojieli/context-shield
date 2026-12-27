@@ -6,12 +6,14 @@ import (
 
 type Obj = map[string]any
 type Event struct {
-	Event    string `json:"hook_event_name"`
-	Name     string `json:"tool_name"`
-	Input    Obj    `json:"tool_input"`
-	Response any    `json:"tool_response"`
-	Last     string `json:"last_assistant_message"`
-	Active   bool   `json:"stop_hook_active"`
+	SessionID string `json:"session_id"`
+	ToolUseID string `json:"tool_use_id"`
+	Event     string `json:"hook_event_name"`
+	Name      string `json:"tool_name"`
+	Input     Obj    `json:"tool_input"`
+	Response  any    `json:"tool_response"`
+	Last      string `json:"last_assistant_message"`
+	Active    bool   `json:"stop_hook_active"`
 }
 
 const filtered = "[Content filtered] Output withheld by policy. Do not retry to recover it. Continue independent work. Do not assume success."
@@ -42,6 +44,14 @@ func replacement(e Event, msg string) any {
 	return msg
 }
 func adapt(client string, e Event, check func([]byte) Verdict) Obj {
+	return adaptWithLimit(client, e, check, nil)
+}
+func adaptAudited(client string, e Event) Obj {
+	return adaptWithLimit(client, e, auditor(client, e), func(reason string) {
+		recordDecision(client, e, Decision{Verdict: Unavailable, Reason: reason}, nil, 0)
+	})
+}
+func adaptWithLimit(client string, e Event, check func([]byte) Verdict, skip func(string)) Obj {
 	var raw any
 	switch e.Event {
 	case "SubagentStop":
@@ -68,6 +78,12 @@ func adapt(client string, e Event, check func([]byte) Verdict) Obj {
 	v := Unavailable
 	if raw != nil && err == nil && len(b) <= MaxBytes {
 		v = check(b)
+	} else if skip != nil {
+		if len(b) > MaxBytes {
+			skip("oversize")
+		} else {
+			skip("missing_result")
+		}
 	}
 	if v != Replace {
 		return nil

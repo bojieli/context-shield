@@ -41,16 +41,19 @@ func serve(cfg settings, token string) error {
 		log.Print("DEMO only: no real moderation")
 	}
 	for _, name := range []string{"codex", "claude"} {
-		judge := jev(p.forClient(name), cfg.Key, client)
+		judge := jevDetailed(p.forClient(name), cfg.Key, client)
 		if cfg.Demo {
-			judge = func(_ context.Context, b []byte) Verdict {
+			judge = func(_ context.Context, b []byte) Decision {
+				d := Decision{Model: "demo", Threshold: 0.5, Verdict: Pass, Scores: map[string]float64{"demo_marker": 0}}
 				if bytes.Contains(b, []byte("SIEVE_TEST_BLOCK")) || (name == "claude" && bytes.Contains(b, []byte("SIEVE_TEST_FRONTIER"))) {
-					return Replace
+					d.Scores["demo_marker"] = 1
+					d.Triggered = []string{"demo_marker"}
+					d.Verdict = Replace
 				}
-				return Pass
+				return d
 			}
 		}
-		g := newGuard(judge, cfg.Parallel)
+		g := newDetailedGuard(judge, cfg.Parallel)
 		g.slots = slots
 		guards[name] = g
 	}
@@ -96,7 +99,13 @@ func serve(cfg settings, token string) error {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
 		defer cancel()
-		fmt.Fprint(w, g.check(ctx, b))
+		decision := g.checkDetailed(ctx, b)
+		if r.Header.Get("Accept") == "application/json" {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(decision)
+			return
+		}
+		fmt.Fprint(w, decision.Verdict)
 	})
 	log.Print("listening on ", s)
 	server := &http.Server{Handler: handler, ReadTimeout: time.Second * 3, WriteTimeout: time.Second * 6, IdleTimeout: time.Second * 5}
@@ -113,12 +122,13 @@ func local(ctx context.Context, route string, b []byte, timeout time.Duration) s
 	if err != nil {
 		return ""
 	}
+	req.Header.Set("Accept", "application/json")
 	resp, err := c.Do(req)
 	if err != nil {
 		return ""
 	}
 	defer resp.Body.Close()
-	out, err := io.ReadAll(io.LimitReader(resp.Body, 128))
+	out, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil || resp.StatusCode != 200 {
 		return ""
 	}
@@ -130,6 +140,7 @@ const help = `Context Sieve screens tool output and subagent replies with Jev.
   context-sieve install codex       Add user hooks, then review them in /hooks
   context-sieve install claude      Add user hooks, then restart Claude Code
   context-sieve uninstall CLIENT    Remove only Context Sieve hooks
+  context-sieve logs               Review decisions (--blocked --last 20 --follow --json --content)
   context-sieve status              Check the local worker without starting it
   context-sieve stop                Stop the managed worker until the next check
   context-sieve delegate CLIENT     Run a child task using a prompt from stdin
@@ -146,6 +157,8 @@ func run(args []string) error {
 	}
 	if len(args) > 0 {
 		switch args[0] {
+		case "logs":
+			return logs(args[1:])
 		case "serve":
 			cfg, err := options("serve", args[1:])
 			if err != nil {
@@ -173,9 +186,9 @@ func run(args []string) error {
 			return errors.New("guard unavailable")
 		case "hook", "install", "uninstall", "delegate":
 			if len(args) == 2 && (args[1] == "claude" || args[1] == "codex") {
-				check := func(b []byte) Verdict { return checkLocal(args[1], b) }
+
 				if args[0] == "delegate" {
-					fmt.Println(delegate(args[1], os.Stdin, check))
+					fmt.Println(delegate(args[1], os.Stdin, auditor(args[1], Event{Event: "Delegate", Name: "delegate"})))
 					return nil
 				}
 				if args[0] != "hook" {
@@ -194,7 +207,7 @@ func run(args []string) error {
 				if err := json.NewDecoder(os.Stdin).Decode(&e); err != nil {
 					return errors.New("invalid hook event")
 				}
-				result := adapt(args[1], e, check)
+				result := adaptAudited(args[1], e)
 				if result != nil {
 					return json.NewEncoder(os.Stdout).Encode(result)
 				}
@@ -202,7 +215,7 @@ func run(args []string) error {
 			}
 		}
 	}
-	return errors.New("usage: context-sieve (init|serve) [-demo] [-parallel 16] [-policy file] | status | stop | (install|uninstall|hook|delegate) (codex|claude)")
+	return errors.New("usage: context-sieve (init|serve) [-demo] [-parallel 16] [-policy file] | logs [options] | status | stop | (install|uninstall|hook|delegate) (codex|claude)")
 }
 func main() {
 	if err := run(os.Args[1:]); err != nil && !errors.Is(err, flag.ErrHelp) {

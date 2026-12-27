@@ -323,22 +323,22 @@ func ensure(ctx context.Context) bool {
 	})
 	return err == nil
 }
-func checkLocal(client string, b []byte) Verdict {
+func checkLocal(client string, b []byte) Decision {
 	ctx, cancel := context.WithTimeout(context.Background(), 8500*time.Millisecond)
 	defer cancel()
 	start, done := context.WithTimeout(ctx, 3*time.Second)
 	ok := ensure(start)
 	done()
 	if !ok {
-		return Unavailable
+		return Decision{Verdict: Unavailable, Reason: "worker_unavailable"}
 	}
-	v := Verdict(local(ctx, "check/"+client, b, 5*time.Second))
-	if v == Pass || v == Replace || v == Unavailable {
-		return v
+	response := local(ctx, "check/"+client, b, 5*time.Second)
+	if d := decodeDecision(response); d.Verdict != "" {
+		return d
 	}
 	// Transport failure mid-request. Do not resubmit a potentially billed check.
 	ensure(ctx)
-	return Unavailable
+	return Decision{Verdict: Unavailable, Reason: "worker_transport"}
 }
 func idleShutdown(server *http.Server, last *atomic.Int64, idle time.Duration, started time.Time) {
 	for {
@@ -349,4 +349,17 @@ func idleShutdown(server *http.Server, last *atomic.Int64, idle time.Duration, s
 		}
 		time.Sleep(remaining)
 	}
+}
+
+func decodeDecision(response string) Decision {
+	// Already-running workers from earlier releases return just the verdict.
+	switch v := Verdict(response); v {
+	case Pass, Replace, Unavailable:
+		return Decision{Verdict: v, Reason: "legacy_worker"}
+	}
+	var d Decision
+	if json.Unmarshal([]byte(response), &d) == nil && (d.Verdict == Pass || d.Verdict == Replace || d.Verdict == Unavailable) {
+		return d
+	}
+	return Decision{}
 }

@@ -8,7 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
+	"slices"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -44,59 +47,98 @@ const (
 	MaxBytes            = 32000
 )
 
+// Decision holds only policy metadata and numeric results. Reason is a fixed
+// diagnostic code, never a response body, error message or input fragment.
+type Decision struct {
+	Verdict   Verdict            `json:"verdict"`
+	Scores    map[string]float64 `json:"scores,omitempty"`
+	Triggered []string           `json:"triggered_rules,omitempty"`
+	Model     string             `json:"model,omitempty"`
+	Threshold float64            `json:"threshold,omitempty"`
+	Cached    bool               `json:"cached"`
+	Reason    string             `json:"reason,omitempty"`
+}
+
+func (d Decision) clone() Decision {
+	d.Scores = maps.Clone(d.Scores)
+	d.Triggered = slices.Clone(d.Triggered)
+	return d
+}
+
 type Judge func(context.Context, []byte) Verdict
 
 func jev(p Policy, key string, client *http.Client) Judge {
+	detailed := jevDetailed(p, key, client)
+	return func(ctx context.Context, data []byte) Verdict { return detailed(ctx, data).Verdict }
+}
+
+func jevDetailed(p Policy, key string, client *http.Client) func(context.Context, []byte) Decision {
+	failure := func(reason string) Decision {
+		return Decision{Verdict: Unavailable, Model: p.Model, Threshold: p.Threshold, Reason: reason}
+	}
 	questions := map[string]any{}
 	for id, q := range p.Questions {
 		questions[id] = map[string]string{"type": "noul", "instructions": q}
 	}
-	return func(ctx context.Context, data []byte) Verdict {
+	return func(ctx context.Context, data []byte) Decision {
 		body, err := json.Marshal(map[string]any{"model": p.Model, "questions": questions, "state": string(data)})
 		if err != nil {
-			return Unavailable
+			return failure("encode_request")
 		}
 		req, err := http.NewRequestWithContext(ctx, "POST", "https://api.typesafe.ai/v1/systemone", bytes.NewReader(body))
 		if err != nil {
-			return Unavailable
+			return failure("create_request")
 		}
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Authorization", "Bearer "+key)
 		resp, err := client.Do(req)
 		if err != nil {
-			return Unavailable
+			if errors.Is(err, context.DeadlineExceeded) {
+				return failure("timeout")
+			}
+			if errors.Is(err, context.Canceled) {
+				return failure("canceled")
+			}
+			return failure("connection")
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode != 200 {
-			return Unavailable
+			return failure("http_" + strconv.Itoa(resp.StatusCode))
 		}
-		raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		const maxResponse = 1 << 20
+		raw, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse+1))
+		if errors.Is(err, context.DeadlineExceeded) {
+			return failure("timeout")
+		}
 		var out struct {
 			Answers map[string]struct {
 				Type string
 				Noul *float64
 			}
 		}
-		if err != nil || json.Unmarshal(raw, &out) != nil || len(out.Answers) != len(questions) {
-			return Unavailable
+		if err != nil || len(raw) > maxResponse || json.Unmarshal(raw, &out) != nil || len(out.Answers) != len(questions) {
+			return failure("invalid_response")
 		}
-		v := Pass
+		d := Decision{Verdict: Pass, Model: p.Model, Threshold: p.Threshold, Scores: make(map[string]float64, len(questions))}
 		for id := range questions {
 			a := out.Answers[id]
 			if a.Type != "noul" || a.Noul == nil || *a.Noul < 0 || *a.Noul > 1 {
-				return Unavailable
+				return failure("invalid_response")
 			}
+			d.Scores[id] = *a.Noul
 			if *a.Noul >= p.Threshold {
-				v = Replace
+				d.Triggered = append(d.Triggered, id)
+				d.Verdict = Replace
 			}
 		}
-		return v
+		slices.Sort(d.Triggered)
+		return d
 	}
 }
 
 type flight struct {
 	done    chan struct{}
-	result  Verdict
+	result  Decision
 	expires time.Time
 }
 type Guard struct {
@@ -104,17 +146,30 @@ type Guard struct {
 	entries    map[[32]byte]*flight
 	slots      chan struct{}
 	retryAfter time.Time
-	judge      Judge
+	judge      func(context.Context, []byte) Decision
 }
 
 func newGuard(j Judge, n int) *Guard {
+	return newDetailedGuard(func(ctx context.Context, data []byte) Decision {
+		return Decision{Verdict: j(ctx, data)}
+	}, n)
+}
+
+func newDetailedGuard(j func(context.Context, []byte) Decision, n int) *Guard {
 	return &Guard{entries: make(map[[32]byte]*flight), slots: make(chan struct{}, n), judge: j}
 }
 
-// Each process has a single immutable policy. Only digests and decisions survive requests.
 func (g *Guard) check(ctx context.Context, data []byte) Verdict {
-	if len(data) == 0 || len(data) > MaxBytes {
-		return Unavailable
+	return g.checkDetailed(ctx, data).Verdict
+}
+
+// Each guard has a single immutable policy. Only digests and decisions survive requests.
+func (g *Guard) checkDetailed(ctx context.Context, data []byte) Decision {
+	if len(data) == 0 {
+		return Decision{Verdict: Unavailable, Reason: "empty"}
+	}
+	if len(data) > MaxBytes {
+		return Decision{Verdict: Unavailable, Reason: "oversize"}
 	}
 	k := sha256.Sum256(data)
 	g.mu.Lock()
@@ -122,14 +177,16 @@ func (g *Guard) check(ctx context.Context, data []byte) Verdict {
 		g.mu.Unlock()
 		select {
 		case <-f.done:
-			return f.result
+			d := f.result.clone()
+			d.Cached = d.Verdict != Unavailable
+			return d
 		case <-ctx.Done():
-			return Unavailable
+			return Decision{Verdict: Unavailable, Reason: "wait_timeout"}
 		}
 	}
 	if time.Now().Before(g.retryAfter) {
 		g.mu.Unlock()
-		return Unavailable
+		return Decision{Verdict: Unavailable, Reason: "cooldown"}
 	}
 	if len(g.entries) >= 4096 {
 		for key, v := range g.entries {
@@ -140,10 +197,10 @@ func (g *Guard) check(ctx context.Context, data []byte) Verdict {
 		}
 		if len(g.entries) >= 4096 {
 			g.mu.Unlock()
-			return Unavailable
+			return Decision{Verdict: Unavailable, Reason: "capacity"}
 		}
 	}
-	f := &flight{done: make(chan struct{}), result: Unavailable}
+	f := &flight{done: make(chan struct{}), result: Decision{Verdict: Unavailable, Reason: "queue_timeout"}}
 	g.entries[k] = f
 	g.mu.Unlock()
 	select {
@@ -151,9 +208,11 @@ func (g *Guard) check(ctx context.Context, data []byte) Verdict {
 		g.mu.Lock()
 		paused := time.Now().Before(g.retryAfter)
 		g.mu.Unlock()
-		if !paused && ctx.Err() == nil {
+		if paused {
+			f.result.Reason = "cooldown"
+		} else if ctx.Err() == nil {
 			f.result = g.judge(ctx, data)
-			if f.result == Unavailable {
+			if f.result.Verdict == Unavailable {
 				g.mu.Lock()
 				g.retryAfter = time.Now().Add(10 * time.Second)
 				g.mu.Unlock()
@@ -163,14 +222,14 @@ func (g *Guard) check(ctx context.Context, data []byte) Verdict {
 	case <-ctx.Done():
 	}
 	g.mu.Lock()
-	if f.result == Unavailable {
+	if f.result.Verdict == Unavailable {
 		delete(g.entries, k)
 	} else {
 		f.expires = time.Now().Add(5 * time.Minute)
 	}
 	close(f.done)
 	g.mu.Unlock()
-	return f.result
+	return f.result.clone()
 }
 
 var invalid = errors.New("invalid policy or missing TYPESAFE_API_KEY")

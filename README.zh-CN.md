@@ -52,6 +52,22 @@ context-sieve install claude
 
 这些是项目自定规则，范围比厂商条款更宽。参考 [OpenAI Usage Policies](https://openai.com/policies/usage-policies/)、[Anthropic Usage Policy](https://www.anthropic.com/legal/aup) 和 [Anthropic 商业条款](https://www.anthropic.com/legal/commercial-terms)。policy.json 的 questions 为公共规则，client_questions 为特定客户端追加项。默认任何风险概率达到 0.5 就判定命中。阈值未经真实样本校准。
 
+## 为什么结果被过滤了？
+
+在独立终端运行以下命令。第一条查看最近 20 次策略命中，第二条持续显示新命中，第三条以 JSON 格式查看最近的所有类型判定。
+
+```sh
+context-sieve logs --blocked --last 20
+context-sieve logs --blocked --follow
+context-sieve logs --json
+```
+
+默认显示最近 20 条记录。日志包含时间、客户端、工具或事件、判定、耗时和缓存状态。Jev 返回有效分数时，可对照各项分数、阈值和命中规则排查误判。`unavailable` 表示未能完成审核，原文放行。`SubagentStop` 命中时可要求子代理重答，单凭日志无法确认父代理最终收到的内容。
+
+默认只记录元数据。日志与本地套接字同目录，默认路径为 `~/.context-sieve/audit.jsonl`，权限为 `0600`。每个文件约 5 MiB，最多保留 3 份轮转备份。启用日志前的历史判定无法补录。
+
+如需关闭日志，在启动客户端前设置 `SIEVE_AUDIT=off`。如需临时保存命中结果的原文，可用 `SIEVE_LOG_CONTENT=1 codex` 或 `SIEVE_LOG_CONTENT=1 claude` 启动单次会话，再从独立终端运行 `context-sieve logs --blocked --content`。即使使用 `--json`，也需显式加上 `--content` 才会显示已保存的原文。原文可能包含密钥和私有代码，关闭记录不会清除已有文件。
+
 ## 覆盖边界
 
 | 路径 | 命中后的行为 |
@@ -81,6 +97,7 @@ go build .
 go vet ./...
 go test -race ./...
 python3 scripts/lazy.py
+python3 scripts/audit.py
 python3 scripts/stock.py
 ```
 

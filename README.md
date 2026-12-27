@@ -95,6 +95,19 @@ These are intended outcomes. Jev can misclassify content. Each uncached check se
 
 **Subagent coverage varies.** A stop hook can request one revised reply. A child can ignore it, and background messages may arrive before the hook runs. The hooks cannot undo tool side effects or scrub local logs. See [supported paths and limitations](docs/reference.md#what-reaches-the-main-model).
 
+## Why was a result filtered?
+
+Run these commands in a separate terminal. The first shows the 20 most recent policy flags. The second keeps watching for new ones.
+
+```sh
+context-sieve logs --blocked --last 20
+context-sieve logs --blocked --follow
+```
+
+Use `context-sieve logs --json` to inspect all decision types, including checks that failed open. Look for the client, tool or event, triggered rules and available Jev scores. For `SubagentStop`, a flag can request a revised reply. It cannot confirm what eventually reached the parent.
+
+By default, Context Sieve records local metadata without the original output. It cannot recover decisions from before logging began. See [audit logs](docs/reference.md#audit-logs) for rotation, optional content capture and how to disable logging.
+
 ## Customize, update or remove
 
 - **Customize** with [a policy snapshot](docs/reference.md#configuration). Optional `init` stores the key in a private plaintext settings file. Environment-only setups can skip it.
@@ -117,6 +130,7 @@ cd context-sieve
 go build .
 go test -race ./...
 python3 scripts/lazy.py
+python3 scripts/audit.py
 ```
 
 See the [integration test instructions](docs/reference.md#verify) for running both stock CLIs against local fixtures. Please use synthetic data when reporting issues.

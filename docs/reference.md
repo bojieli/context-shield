@@ -45,6 +45,35 @@ Both profiles screen computer security tasks (including authorized work), seriou
 - Socket defaults to ~/.context-sieve/guard.sock. For tests set SIEVE_SOCKET on both sides to a short path inside a private directory (0700). Use a separate directory per trust boundary.
 - No guarantee on added latency. Host scheduling, queueing, tail latency and stop retries all matter.
 
+## Audit logs
+
+Context Sieve logs decisions locally by default. Run the viewer in a separate terminal so its output stays out of the agent session. If you set `SIEVE_SOCKET`, use the same setting in that terminal.
+
+| Command | What it shows |
+|---|---|
+| `context-sieve logs` | The last 20 decisions |
+| `context-sieve logs --blocked --last 5` | The last five policy flags |
+| `context-sieve logs --blocked --follow` | Recent flags and new ones as they arrive |
+| `context-sieve logs --json` | Machine-readable metadata, one JSON object per line |
+| `context-sieve logs --blocked --content` | Flagged decisions with any previously saved content |
+
+Each record identifies the client, event and tool where applicable, along with timing and cache information. Compare `scores` with `threshold` and `triggered_rules` when Jev returned valid scores. The log records the **decision**. The host determines what reaches the model.
+
+- `pass` means the result cleared the policy.
+- `replace` means a rule triggered. Check the `action` field for what the hook did. `--blocked` selects replacements and retry requests. It excludes `allow_after_retry`, where a second flagged reply was allowed to end a retry loop.
+- `unavailable` means screening could not complete and the original can pass through. Omit `--blocked` to diagnose these failures.
+
+The active file is `audit.jsonl` beside the socket, normally `~/.context-sieve/audit.jsonl`. Files are owner-only (`0600`) and rotate at about 5 MiB, with up to three backups. Earlier sessions cannot be reconstructed from these logs. Writes are best effort. Lock contention, permissions or disk errors can drop a record without affecting the hook. Session and tool call IDs appear in JSON when supplied by the client. If `legacy_worker` appears, run `context-sieve stop` so the next check starts an updated worker with score support.
+
+### Privacy controls
+
+Set these variables when launching the agent. They affect future records only.
+
+- `SIEVE_AUDIT=off` disables audit writes.
+- `SIEVE_LOG_CONTENT=1` allows saving raw flagged results. For a single diagnostic session, launch `SIEVE_LOG_CONTENT=1 codex` or `SIEVE_LOG_CONTENT=1 claude`. The viewer hides saved content unless you add `--content`, even with `--json`.
+
+Raw records can expose source code, credentials and private data to other processes running as your user. The display flag does not protect the files themselves. Turning off capture leaves existing records in place. These settings do not change Jev requests or the host CLI’s own history.
+
 ## Verify
 
 ```sh
@@ -52,6 +81,7 @@ go vet ./...
 go test -race ./...
 go build .
 python3 scripts/lazy.py
+python3 scripts/audit.py
 python3 scripts/stock.py
 ```
 
