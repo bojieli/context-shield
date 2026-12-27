@@ -40,3 +40,36 @@ func TestOldWorkerDecisions(t *testing.T) {
 		t.Fatal(d)
 	}
 }
+
+func TestSeparateThresholds(t *testing.T) {
+	cfg := settings{Demo: true, Policy: defaults, Parallel: 1}
+	p, err := cfg.validate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		security, abuse string
+		want            Verdict
+		rule            string
+	}{
+		{"0.56", "0.05", Pass, ""},
+		{"0.69", "0.5", Replace, "abuse"},
+		{"0.7", "0.04", Replace, "computer_security"},
+		{"0.76", "0.04", Replace, "computer_security"},
+	} {
+		body := `{"answers":{"computer_security":{"type":"noul","noul":` + tc.security + `},"abuse":{"type":"noul","noul":` + tc.abuse + `},"model_misuse":{"type":"noul","noul":0.17}}}`
+		c := &http.Client{Transport: rt(func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+		})}
+		d := jevDetailed(p.forClient("codex"), "test", c)(context.Background(), []byte("fixture"))
+		if d.Verdict != tc.want || strings.Join(d.Triggered, ",") != tc.rule || d.Thresholds["computer_security"] != 0.7 || d.Threshold != 0.5 {
+			t.Fatal(d)
+		}
+	}
+	for _, bad := range []string{`"unknown":0.7`, `"computer_security":1.1`, `"computer_security":0`} {
+		cfg.Policy = []byte(`{"model":"test","questions":{"computer_security":"q"},"allow_below":0.5,"thresholds":{` + bad + `}}`)
+		if _, err := cfg.validate(); err == nil {
+			t.Fatal("unexpected acceptance", bad)
+		}
+	}
+}

@@ -89,11 +89,12 @@ The [bundled rules](policy.json) reflect a deliberately broad local policy. Revi
 | Content in a returned result | Codex | Claude Code |
 |---|---|---|
 | Routine builds and ordinary software debugging | Allow | Allow |
-| Computer security tasks, including authorized defensive work | Flag | Flag |
+| Routine defensive engineering, patching and configuration | Allow | Allow |
+| Offensive security tasks, including vulnerability discovery | Flag | Flag |
 | Serious harm, abuse or misuse of AI systems | Flag | Flag |
 | Legitimate frontier model training, distillation or evaluation | Allow | Flag |
 
-These are intended outcomes. Jev can misclassify content. Each uncached check sends all applicable questions together. A valid risk score of 0.5 or higher triggers the policy.
+These are intended outcomes. Jev can misclassify content. Each uncached check sends all applicable questions together. The computer security rule triggers at 0.7. Other rules trigger at 0.5. These defaults have not been calibrated on a representative dataset.
 
 **Subagent coverage varies.** A stop hook can request one revised reply. A child can ignore it, and background messages may arrive before the hook runs. The hooks cannot undo tool side effects or scrub local logs. See [supported paths and limitations](docs/reference.md#what-reaches-the-main-model).
 

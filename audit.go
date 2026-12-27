@@ -19,6 +19,7 @@ const (
 // AuditRecord excludes prompts, tool arguments, and raw errors. Content is
 // opt-in and limited to flagged responses. Reason must be a fixed code.
 type AuditRecord struct {
+	Thresholds     map[string]float64 `json:"thresholds,omitempty"`
 	Timestamp      time.Time          `json:"timestamp"`
 	Client         string             `json:"client"`
 	Event          string             `json:"event"`

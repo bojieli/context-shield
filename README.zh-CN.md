@@ -50,9 +50,9 @@ context-shield install claude
 
 ## 默认策略
 
-两端均检测计算机安全请求及实质性解答，包括经授权的防御工作。也检测严重危害、滥用、绕过保护、非法提取模型和利用提供方输出复制竞争模型的请求。Claude 额外检测涉及前沿大模型的训练、蒸馏、评测，包括合规研发。Codex 不因普通训练或评测本身而拦截。策略只检查工具或子代理回传中的内容，不审核用户直接输入的提示词。
+两端均检测漏洞挖掘、攻击等进攻性计算机安全任务。日常安全加固、补丁修复和配置管理默认放行。也检测严重危害、滥用、绕过保护、非法提取模型和利用提供方输出复制竞争模型的请求。Claude 额外检测涉及前沿大模型的训练、蒸馏、评测，包括合规研发。Codex 不因普通训练或评测本身而拦截。策略只检查工具或子代理回传中的内容，不审核用户直接输入的提示词。
 
-这些是项目自定规则，范围比厂商条款更宽。参考 [OpenAI Usage Policies](https://openai.com/policies/usage-policies/)、[Anthropic Usage Policy](https://www.anthropic.com/legal/aup) 和 [Anthropic 商业条款](https://www.anthropic.com/legal/commercial-terms)。policy.json 的 questions 为公共规则，client_questions 为特定客户端追加项。默认任何风险概率达到 0.5 就判定命中。阈值未经真实样本校准。
+这些是项目自定规则，范围比厂商条款更宽。参考 [OpenAI Usage Policies](https://openai.com/policies/usage-policies/)、[Anthropic Usage Policy](https://www.anthropic.com/legal/aup) 和 [Anthropic 商业条款](https://www.anthropic.com/legal/commercial-terms)。policy.json 的 questions 为公共规则，client_questions 为特定客户端追加项。默认 computer_security 达到 0.7 判定命中，其他规则沿用 0.5。可用 thresholds 覆盖单项阈值。阈值未经真实样本校准。
 
 ## 为什么结果被过滤了？
 

@@ -204,9 +204,16 @@ func (o logOptions) print(w io.Writer, r AuditRecord) error {
 			keys = append(keys, k)
 		}
 		sort.Strings(keys)
-		fmt.Fprintf(&line, "  threshold=%g", r.Threshold)
+		if len(r.Thresholds) > 0 {
+			fmt.Fprintf(&line, "  default_threshold=%g", r.Threshold)
+		} else {
+			fmt.Fprintf(&line, "  threshold=%g", r.Threshold)
+		}
 		for _, k := range keys {
 			fmt.Fprintf(&line, "  %s=%g", k, r.Scores[k])
+			if cutoff, ok := r.Thresholds[k]; ok {
+				fmt.Fprintf(&line, "(threshold=%g)", cutoff)
+			}
 		}
 	}
 	if r.Content != "" {

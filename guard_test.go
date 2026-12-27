@@ -17,7 +17,7 @@ type rt func(*http.Request) (*http.Response, error)
 
 func (f rt) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 func TestJev(t *testing.T) {
-	p := Policy{nil, "jev-latest", 0.2, map[string]string{"a": "test"}}
+	p := Policy{Model: "jev-latest", Threshold: 0.2, Questions: map[string]string{"a": "test"}}
 	for _, tc := range []struct {
 		body string
 		code int

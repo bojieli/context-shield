@@ -22,7 +22,7 @@ func recordDecision(client string, e Event, d Decision, b []byte, elapsed time.D
 	}
 	r := AuditRecord{Timestamp: time.Now().UTC(), Client: client, Event: e.Event, Tool: e.Name,
 		SessionID: e.SessionID, ToolUseID: e.ToolUseID, Decision: d.Verdict, TriggeredRules: d.Triggered,
-		Scores: d.Scores, Threshold: d.Threshold, Model: d.Model, LatencyMS: elapsed.Milliseconds(), Cached: d.Cached, Reason: d.Reason}
+		Scores: d.Scores, Threshold: d.Threshold, Thresholds: d.Thresholds, Model: d.Model, LatencyMS: elapsed.Milliseconds(), Cached: d.Cached, Reason: d.Reason}
 	switch d.Verdict {
 	case Pass:
 		r.Action = "allow"

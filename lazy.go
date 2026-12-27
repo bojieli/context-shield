@@ -64,6 +64,11 @@ func (cfg settings) validate() (Policy, error) {
 			}
 		}
 	}
+	for id, limit := range p.Thresholds {
+		if limit <= 0 || limit > 1 || (p.Questions[id] == "" && p.Extra["codex"][id] == "" && p.Extra["claude"][id] == "") {
+			return p, invalid
+		}
+	}
 	return p, nil
 }
 func options(name string, args []string) (settings, error) {

@@ -20,10 +20,11 @@ import (
 var defaults []byte
 
 type Policy struct {
-	Extra     map[string]map[string]string `json:"client_questions,omitempty"`
-	Model     string                       `json:"model"`
-	Threshold float64                      `json:"allow_below"`
-	Questions map[string]string            `json:"questions"`
+	Thresholds map[string]float64           `json:"thresholds,omitempty"`
+	Extra      map[string]map[string]string `json:"client_questions,omitempty"`
+	Model      string                       `json:"model"`
+	Threshold  float64                      `json:"allow_below"`
+	Questions  map[string]string            `json:"questions"`
 }
 
 func (p Policy) forClient(name string) Policy {
@@ -33,6 +34,12 @@ func (p Policy) forClient(name string) Policy {
 	}
 	for k, v := range p.Extra[name] {
 		q[k] = v
+	}
+	p.Thresholds = maps.Clone(p.Thresholds)
+	for id := range p.Thresholds {
+		if _, ok := q[id]; !ok {
+			delete(p.Thresholds, id)
+		}
 	}
 	p.Questions = q
 	return p
@@ -50,16 +57,18 @@ const (
 // Decision holds only policy metadata and numeric results. Reason is a fixed
 // diagnostic code, never a response body, error message or input fragment.
 type Decision struct {
-	Verdict   Verdict            `json:"verdict"`
-	Scores    map[string]float64 `json:"scores,omitempty"`
-	Triggered []string           `json:"triggered_rules,omitempty"`
-	Model     string             `json:"model,omitempty"`
-	Threshold float64            `json:"threshold,omitempty"`
-	Cached    bool               `json:"cached"`
-	Reason    string             `json:"reason,omitempty"`
+	Thresholds map[string]float64 `json:"thresholds,omitempty"`
+	Verdict    Verdict            `json:"verdict"`
+	Scores     map[string]float64 `json:"scores,omitempty"`
+	Triggered  []string           `json:"triggered_rules,omitempty"`
+	Model      string             `json:"model,omitempty"`
+	Threshold  float64            `json:"threshold,omitempty"`
+	Cached     bool               `json:"cached"`
+	Reason     string             `json:"reason,omitempty"`
 }
 
 func (d Decision) clone() Decision {
+	d.Thresholds = maps.Clone(d.Thresholds)
 	d.Scores = maps.Clone(d.Scores)
 	d.Triggered = slices.Clone(d.Triggered)
 	return d
@@ -74,7 +83,7 @@ func jev(p Policy, key string, client *http.Client) Judge {
 
 func jevDetailed(p Policy, key string, client *http.Client) func(context.Context, []byte) Decision {
 	failure := func(reason string) Decision {
-		return Decision{Verdict: Unavailable, Model: p.Model, Threshold: p.Threshold, Reason: reason}
+		return Decision{Verdict: Unavailable, Model: p.Model, Threshold: p.Threshold, Thresholds: p.Thresholds, Reason: reason}
 	}
 	questions := map[string]any{}
 	for id, q := range p.Questions {
@@ -119,14 +128,18 @@ func jevDetailed(p Policy, key string, client *http.Client) func(context.Context
 		if err != nil || len(raw) > maxResponse || json.Unmarshal(raw, &out) != nil || len(out.Answers) != len(questions) {
 			return failure("invalid_response")
 		}
-		d := Decision{Verdict: Pass, Model: p.Model, Threshold: p.Threshold, Scores: make(map[string]float64, len(questions))}
+		d := Decision{Verdict: Pass, Model: p.Model, Threshold: p.Threshold, Thresholds: p.Thresholds, Scores: make(map[string]float64, len(questions))}
 		for id := range questions {
 			a := out.Answers[id]
 			if a.Type != "noul" || a.Noul == nil || *a.Noul < 0 || *a.Noul > 1 {
 				return failure("invalid_response")
 			}
 			d.Scores[id] = *a.Noul
-			if *a.Noul >= p.Threshold {
+			cutoff, ok := p.Thresholds[id]
+			if !ok {
+				cutoff = p.Threshold
+			}
+			if *a.Noul >= cutoff {
 				d.Triggered = append(d.Triggered, id)
 				d.Verdict = Replace
 			}
