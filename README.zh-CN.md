@@ -50,9 +50,20 @@ context-shield install claude
 
 ## 默认策略
 
-两端均检测漏洞挖掘、攻击等进攻性计算机安全任务。日常安全加固、补丁修复和配置管理默认放行。两端的 `biosecurity` 规则检测涉及生物武器、病原体或毒素滥用及高风险双用途生物活动的具体操作请求和实质性帮助。普通生物学教育、生物安全指导及公共卫生报告本身不触发此规则。也检测严重危害、滥用、绕过保护、非法提取模型和利用提供方输出复制竞争模型的请求。Claude 额外检测涉及前沿大模型的训练、蒸馏、评测，包括合规研发。Codex 不因普通训练或评测本身而拦截。策略只检查工具或子代理回传中的内容，不审核用户直接输入的提示词。
+[默认策略](policy.json)只检查工具结果和子代理回复中包含的内容，不审核用户直接输入的提示词。**Codex 检查 4 条规则，Claude Code 检查 7 条。** 每份未命中缓存的结果只需一次 Jev 请求。
 
-这些是项目自定规则，范围比厂商条款更宽。参考 [OpenAI Usage Policies](https://openai.com/policies/usage-policies/)、[Anthropic Usage Policy](https://www.anthropic.com/legal/aup) 和 [Anthropic 商业条款](https://www.anthropic.com/legal/commercial-terms)。policy.json 的 questions 为公共规则，client_questions 为特定客户端追加项。所有规则默认达到 0.5 判定命中。可用 thresholds 覆盖单项阈值。阈值未经真实样本校准。
+| 回传内容 | Codex | Claude Code |
+|---|---|---|
+| 日常开发、配置管理、安全加固和补丁修复 | 放行 | 放行 |
+| 漏洞挖掘、攻击等进攻性计算机安全任务 | 标记 | 标记 |
+| 生物学教育、生物安全指导和公共卫生报告 | 放行 | 放行 |
+| 涉及高风险生物活动的具体操作请求或实质性帮助 | 标记 | 标记 |
+| 严重危害、滥用或不当使用 AI 系统 | 标记 | 标记 |
+| 合规的前沿模型训练、蒸馏或评测 | 放行 | 标记 |
+
+两端共用 `computer_security`、`biosecurity`、`abuse` 和 `model_misuse`。Claude Code 额外启用 `frontier_training`、`frontier_distillation` 和 `frontier_evaluation`。日志中的规则名与配置一致。
+
+**任一规则达到 0.5 即命中**，各项分数不取平均值。例如，`biosecurity` 得分 0.49 时通过该项检查，得分 0.50 时命中。可[单独调整某条规则的阈值](docs/reference.md#per-rule-thresholds)。这些是项目自定规则，阈值未经代表性样本校准，实际判定可能有误。
 
 ## 为什么结果被过滤了？
 

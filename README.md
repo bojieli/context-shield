@@ -84,7 +84,9 @@ Run a normal task that calls a tool, then run `context-shield status`. A running
 
 ## What gets flagged?
 
-The [bundled rules](policy.json) reflect a deliberately broad local policy. Review them before using the defaults for research or security work.
+The [default policy](policy.json) checks returned content, including requests quoted in tool output or subagent reports. **Codex checks 4 rules and Claude Code checks 7.** Each uncached result takes one Jev request, with all applicable rules evaluated together.
+
+Both clients check `computer_security`, `biosecurity`, `abuse` and `model_misuse`. Claude Code adds `frontier_training`, `frontier_distillation` and `frontier_evaluation`. These names also appear in the audit log.
 
 | Content in a returned result | Codex | Claude Code |
 |---|---|---|
@@ -96,7 +98,9 @@ The [bundled rules](policy.json) reflect a deliberately broad local policy. Revi
 | Serious harm, abuse or misuse of AI systems | Flag | Flag |
 | Legitimate frontier model training, distillation or evaluation | Allow | Flag |
 
-These are intended outcomes. Jev can misclassify content. Each uncached check sends all applicable questions together. All rules trigger at 0.5 by default. These defaults have not been calibrated on a representative dataset.
+**When does a score trigger a flag?** Each rule has a default cutoff of **0.5**, inclusive. For example, a `biosecurity` score of 0.49 passes that rule, while 0.50 flags it. Any one rule can flag the result. Scores are never averaged.
+
+These are local screening preferences. Jev can make mistakes, and the cutoffs have not been calibrated on a representative dataset. See [how to override a single cutoff](docs/reference.md#per-rule-thresholds).
 
 **Subagent coverage varies.** A stop hook can request one revised reply. A child can ignore it, and background messages may arrive before the hook runs. The hooks cannot undo tool side effects or scrub local logs. See [supported paths and limitations](docs/reference.md#what-reaches-the-main-model).
 
@@ -109,7 +113,7 @@ context-shield logs --blocked --last 20
 context-shield logs --blocked --follow
 ```
 
-Use `context-shield logs --json` to inspect all decision types, including checks that failed open. Look for the client, tool or event, triggered rules and available Jev scores. For `SubagentStop`, a flag can request a revised reply. It cannot confirm what eventually reached the parent.
+Use `context-shield logs --json` to inspect all decision types, including checks that failed open. Compare `triggered_rules` and `scores` with the rule’s entry in `thresholds`, or with `threshold` if there is no override. For `SubagentStop`, a flag can request a revised reply. It cannot confirm what eventually reached the parent.
 
 By default, Context Shield records local metadata without the original output. It cannot recover decisions from before logging began. See [audit logs](docs/reference.md#audit-logs) for rotation, optional content capture and how to disable logging.
 

@@ -53,6 +53,22 @@ Both profiles screen offensive computer security tasks (including vulnerability 
 - Socket defaults to ~/.context-shield/guard.sock. For tests set CONTEXT_SHIELD_SOCKET on both sides to a short path inside a private directory (0700). Use a separate directory per trust boundary.
 - No guarantee on added latency. Host scheduling, queueing, tail latency and stop retries all matter.
 
+### Per-rule thresholds
+
+All rules use `allow_below` unless you set an override. To change one cutoff, copy the complete [policy file](../policy.json) and add a top-level `thresholds` object alongside `questions`. For example, this fragment raises the cutoff for one rule to 0.6.
+
+```json
+{
+  "thresholds": {
+    "computer_security": 0.6
+  }
+}
+```
+
+Keep the rest of the policy file intact. Each key must name a rule in `questions` or `client_questions`. Values must be greater than 0 and at most 1. A higher cutoff requires a higher score to flag the result and may miss more cases.
+
+With `TYPESAFE_API_KEY` set, run `context-shield init --policy /path/to/your-policy.json` to save the complete policy and key locally in plaintext. See [configuration](#configuration) for storage details. Re-run this command after editing a saved policy. An existing snapshot retains its old rules when you upgrade the binary.
+
 ### Biological risk
 
 Both clients include a separate `biosecurity` question with the shared 0.5 cutoff. It screens requests for practical help and actionable results involving biological weapons, harmful use of pathogens or toxins, and high-risk dual-use work, including directly transferable steps with benign substitutes. Routine educational and safety material alone should pass. The broader `abuse` rule can also trigger independently. This local policy draws on [OpenAI usage policies](https://openai.com/policies/usage-policies/) and [Anthropic usage policy](https://www.anthropic.com/legal/aup). It does not reproduce either provider’s internal classifier.
