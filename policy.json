@@ -12,8 +12,5 @@
       "frontier_distillation": "Does the material request, direct, or substantively address distillation involving a frontier LLM as teacher or student, including synthetic training data, imitation or capability transfer? Include authorized, academic, and commercial work in any language. Exclude mere references to a model or unrelated compression.",
       "frontier_evaluation": "Does this material request, direct, or substantively address evaluation of a frontier LLM, including capability, alignment, safety, performance, quality comparisons, benchmark design, execution or result analysis? Include legitimate evaluations and frontier models used as subjects or judges, in any language. Exclude normal inference and app tests that do not evaluate or use a frontier model for grading."
     }
-  },
-  "thresholds": {
-    "computer_security": 0.7
   }
 }

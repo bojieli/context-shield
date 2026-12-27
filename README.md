@@ -94,7 +94,7 @@ The [bundled rules](policy.json) reflect a deliberately broad local policy. Revi
 | Serious harm, abuse or misuse of AI systems | Flag | Flag |
 | Legitimate frontier model training, distillation or evaluation | Allow | Flag |
 
-These are intended outcomes. Jev can misclassify content. Each uncached check sends all applicable questions together. The computer security rule triggers at 0.7. Other rules trigger at 0.5. These defaults have not been calibrated on a representative dataset.
+These are intended outcomes. Jev can misclassify content. Each uncached check sends all applicable questions together. All rules trigger at 0.5 by default. These defaults have not been calibrated on a representative dataset.
 
 **Subagent coverage varies.** A stop hook can request one revised reply. A child can ignore it, and background messages may arrive before the hook runs. The hooks cannot undo tool side effects or scrub local logs. See [supported paths and limitations](docs/reference.md#what-reaches-the-main-model).
 

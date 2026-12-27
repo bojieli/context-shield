@@ -47,6 +47,11 @@ func TestSeparateThresholds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if p.Threshold != 0.5 || len(p.Thresholds) != 0 {
+		t.Fatal("expected a uniform default cutoff of 0.5")
+	}
+	// Exercise custom overrides independently of the bundled defaults.
+	p.Thresholds = map[string]float64{"computer_security": 0.7}
 	for _, tc := range []struct {
 		security, abuse string
 		want            Verdict
